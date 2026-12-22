@@ -47,11 +47,18 @@ migrations/            # script tạo và nâng cấp CSDL
 
 ## Chạy
 
-1. Cài Rust (stable) và MySQL 8.
+1. Cài Rust (stable) và MySQL 8. Trên Windows, cài thêm Visual Studio hoặc
+   Build Tools với workload **Desktop development with C++**, MSVC v143 và
+   Windows 10/11 SDK.
 2. Tạo CSDL mới: `mysql -u root -p < migrations/schema.sql`.
    Nếu đã có CSDL cũ, sao lưu trước rồi chạy script nâng cấp tương ứng trong `migrations/`.
 3. `copy .env.example .env` rồi điền `DATABASE_URL` (và SMTP, Google, OpenAI... nếu dùng).
 4. `cargo run --release` → máy chủ chạy tại `http://localhost:8080`.
+
+Trên Windows, chạy các lệnh Cargo trong **x64 Native Tools Command Prompt for VS**
+để MSVC linker và Windows SDK có trong môi trường. Nếu dùng Git Bash, kiểm tra
+`link.exe` được tìm thấy là linker của MSVC chứ không phải `link.exe` của GNU
+coreutils; tránh đặt `/usr/bin` trước MSVC trong `PATH`.
 
 ## Phân quyền
 
