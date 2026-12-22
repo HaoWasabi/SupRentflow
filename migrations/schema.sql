@@ -1,0 +1,197 @@
+-- Schema cho SoTroOnline (bản Rust), MySQL 8.
+-- Dựa trên quanlytro-newdb.sql của bản Java, bổ sung:
+--   * AUTO_INCREMENT cho tai_khoan.ma_tai_khoan (bản dump thiếu, Hibernate dùng IDENTITY)
+--   * bảng khoi_phuc_mat_khau (entity PasswordResetToken, không có trong dump)
+--   * bảng hop_dong_khach_thue (script migration cuối file dump)
+--   * một bản ghi mặc định cho bảng giá dich_vu
+-- Không cần các bảng batch_* (Spring Batch) nữa.
+--
+-- Dùng cho CSDL MỚI. Nếu đã có CSDL của bản Java, chạy migrations/upgrade_from_java.sql.
+
+CREATE DATABASE IF NOT EXISTS so_tro_online CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci;
+USE so_tro_online;
+
+CREATE TABLE IF NOT EXISTS `tai_khoan` (
+  `ma_tai_khoan` int NOT NULL AUTO_INCREMENT,
+  `dien_thoai` varchar(255),
+  `email` varchar(255) NOT NULL,
+  `ho_ten` varchar(255),
+  `ma_can_cuoc` varchar(255),
+  `mat_khau` varchar(255),
+  `ngay_sinh` datetime(6),
+  `ngay_tao` datetime(6) DEFAULT NULL,
+  `thuong_tru` varchar(255),
+  `trang_thai` enum('daXoa','hoatDong') DEFAULT NULL,
+  PRIMARY KEY (`ma_tai_khoan`),
+  UNIQUE KEY `UK_tai_khoan_email` (`email`),
+  UNIQUE KEY `UK_tai_khoan_ma_can_cuoc` (`ma_can_cuoc`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+
+CREATE TABLE IF NOT EXISTS `khoi_phuc_mat_khau` (
+  `id` bigint NOT NULL AUTO_INCREMENT,
+  `token` varchar(255) NOT NULL,
+  `email` varchar(255) NOT NULL,
+  `het_han_luc` datetime(6) NOT NULL,
+  `da_su_dung` tinyint(1) NOT NULL DEFAULT 0,
+  `duoc_tao_luc` datetime(6) NOT NULL,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `UK_khoi_phuc_mat_khau_token` (`token`),
+  KEY `IDX_khoi_phuc_mat_khau_email` (`email`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+
+CREATE TABLE IF NOT EXISTS `phong` (
+  `ma_phong` int NOT NULL AUTO_INCREMENT,
+  `chieu_dai` decimal(38,2) DEFAULT NULL,
+  `chieu_rong` decimal(38,2) DEFAULT NULL,
+  `dia_chi` varchar(255) DEFAULT NULL,
+  `gia_thue_co_ban` decimal(38,2) DEFAULT NULL,
+  `loai_phong` varchar(255) DEFAULT NULL,
+  `ten_phong` varchar(255) DEFAULT NULL,
+  `trang_thai` enum('baoTri','daXoa','hoatDong','phongTrong') DEFAULT NULL,
+  `vat_dung` varchar(255) DEFAULT NULL,
+  `ma_quan_ly` int DEFAULT NULL,
+  `so_luong_khach_toi_da` int DEFAULT NULL,
+  PRIMARY KEY (`ma_phong`),
+  KEY `FK_phong_quan_ly` (`ma_quan_ly`),
+  CONSTRAINT `FK_phong_quan_ly` FOREIGN KEY (`ma_quan_ly`) REFERENCES `tai_khoan` (`ma_tai_khoan`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+
+CREATE TABLE IF NOT EXISTS `khach_thue` (
+  `ma_khach` int NOT NULL AUTO_INCREMENT,
+  `ho_ten` varchar(255) DEFAULT NULL,
+  `ma_can_cuoc` varchar(255) DEFAULT NULL,
+  `dien_thoai` varchar(255) DEFAULT NULL,
+  `ngay_sinh` datetime(6) DEFAULT NULL,
+  `ngay_tao` datetime(6) DEFAULT NULL,
+  `thuong_tru` varchar(255) DEFAULT NULL,
+  `trang_thai` enum('daXoa','hoatDong') DEFAULT NULL,
+  `email` varchar(255) UNIQUE,
+  `ma_nguoi_quan_ly` int DEFAULT NULL,
+  PRIMARY KEY (`ma_khach`),
+  KEY `FK_khach_thue_nguoi_quan_ly` (`ma_nguoi_quan_ly`),
+  CONSTRAINT `FK_khach_thue_nguoi_quan_ly` FOREIGN KEY (`ma_nguoi_quan_ly`) REFERENCES `tai_khoan` (`ma_tai_khoan`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+
+CREATE TABLE IF NOT EXISTS `dich_vu` (
+  `ma_dich_vu` int NOT NULL AUTO_INCREMENT,
+  `don_gia_dien` decimal(38,2) DEFAULT NULL,
+  `don_gia_nuoc` decimal(38,2) DEFAULT NULL,
+  `don_gia_rac` decimal(38,2) DEFAULT NULL,
+  `don_gia_wifi` decimal(38,2) DEFAULT NULL,
+  `don_gia_cap` decimal(38,2) DEFAULT NULL,
+  `don_gia_khac` decimal(38,2) DEFAULT NULL,
+  PRIMARY KEY (`ma_dich_vu`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+
+CREATE TABLE IF NOT EXISTS `hop_dong_phong` (
+  `ma_hop_dong_phong` int NOT NULL AUTO_INCREMENT,
+  `ngay_bat_dau` date DEFAULT NULL,
+  `ngay_ket_thuc` date DEFAULT NULL,
+  `ngay_tao` date DEFAULT NULL,
+  `tien_coc` decimal(38,2) DEFAULT NULL,
+  `tien_phong` decimal(38,2) DEFAULT NULL,
+  `trang_thai` enum('daXoa','hoatDong') DEFAULT NULL,
+  `ma_phong` int DEFAULT NULL,
+  `ma_quan_ly` int DEFAULT NULL,
+  `dv_rac` boolean,
+  `dv_wifi` boolean,
+  `dv_cap` boolean,
+  `dv_khac` boolean,
+  PRIMARY KEY (`ma_hop_dong_phong`),
+  KEY `FK_hop_dong_phong_phong` (`ma_phong`),
+  KEY `FK_hop_dong_phong_quan_ly` (`ma_quan_ly`),
+  CONSTRAINT `FK_hop_dong_phong_quan_ly` FOREIGN KEY (`ma_quan_ly`) REFERENCES `tai_khoan` (`ma_tai_khoan`),
+  CONSTRAINT `FK_hop_dong_phong_phong` FOREIGN KEY (`ma_phong`) REFERENCES `phong` (`ma_phong`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+
+CREATE TABLE IF NOT EXISTS `hop_dong_khach_thue` (
+  `ma_hop_dong_khach_thue` int NOT NULL AUTO_INCREMENT,
+  `ma_hop_dong_phong` int NOT NULL,
+  `ma_khach` int NOT NULL,
+  `ngay_vao_o` date DEFAULT NULL,
+  `ngay_ra_o` date DEFAULT NULL,
+  `la_khach_dai_dien` boolean DEFAULT FALSE,
+  `trang_thai` enum('hoatDong', 'daRa', 'tamNghi') DEFAULT 'hoatDong',
+  `ngay_tao` timestamp DEFAULT CURRENT_TIMESTAMP,
+  `ngay_cap_nhat` timestamp DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (`ma_hop_dong_khach_thue`),
+  UNIQUE KEY `unique_contract_tenant` (`ma_hop_dong_phong`, `ma_khach`),
+  KEY `FK_hop_dong_khach_thue_khach` (`ma_khach`),
+  CONSTRAINT `FK_hop_dong_khach_thue_hop_dong`
+    FOREIGN KEY (`ma_hop_dong_phong`) REFERENCES `hop_dong_phong` (`ma_hop_dong_phong`)
+    ON DELETE CASCADE ON UPDATE CASCADE,
+  CONSTRAINT `FK_hop_dong_khach_thue_khach`
+    FOREIGN KEY (`ma_khach`) REFERENCES `khach_thue` (`ma_khach`)
+    ON DELETE CASCADE ON UPDATE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+
+CREATE TABLE IF NOT EXISTS `su_dung_dich_vu` (
+  `id` int NOT NULL AUTO_INCREMENT,
+  `chi_so_dien_cu` decimal(38,2) DEFAULT NULL,
+  `chi_so_dien_moi` decimal(38,2) DEFAULT NULL,
+  `chi_so_nuoc_cu` decimal(38,2) DEFAULT NULL,
+  `chi_so_nuoc_moi` decimal(38,2) DEFAULT NULL,
+  `thang_nam` date DEFAULT NULL,
+  `trang_thai` enum('daXoa','hoatDong') DEFAULT NULL,
+  `phong_ma_phong` int DEFAULT NULL,
+  `ma_quan_ly` int DEFAULT NULL,
+  PRIMARY KEY (`id`),
+  KEY `FK_su_dung_dich_vu_phong` (`phong_ma_phong`),
+  CONSTRAINT `FK_su_dung_dich_vu_phong` FOREIGN KEY (`phong_ma_phong`) REFERENCES `phong` (`ma_phong`),
+  CONSTRAINT `FK_su_dung_dich_vu_quan_ly` FOREIGN KEY (`ma_quan_ly`) REFERENCES `tai_khoan` (`ma_tai_khoan`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+
+CREATE TABLE IF NOT EXISTS `hoa_don` (
+  `ma_hoa_don` int NOT NULL AUTO_INCREMENT,
+  `cap_nhat_lan_cuoi` date DEFAULT NULL,
+  `nam` int DEFAULT NULL,
+  `ngay_tao` date DEFAULT NULL,
+  `noi_dung` varchar(255) DEFAULT NULL,
+  `thang` int DEFAULT NULL,
+  `tien_con_no` decimal(38,2) DEFAULT NULL,
+  `tien_dich_vu` decimal(38,2) DEFAULT NULL,
+  `tien_phong` decimal(38,2) DEFAULT NULL,
+  `tong_tien` decimal(38,2) DEFAULT NULL,
+  `trang_thai` enum('CON_NO','DA_THANH_TOAN','DA_XOA') DEFAULT NULL,
+  `ma_hop_dong_phong` int NOT NULL,
+  PRIMARY KEY (`ma_hoa_don`),
+  KEY `FK_hoa_don_hop_dong` (`ma_hop_dong_phong`),
+  CONSTRAINT `FK_hoa_don_hop_dong` FOREIGN KEY (`ma_hop_dong_phong`) REFERENCES `hop_dong_phong` (`ma_hop_dong_phong`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+
+CREATE TABLE IF NOT EXISTS `chi_tiet_hoa_don` (
+  `id` int NOT NULL AUTO_INCREMENT,
+  `don_gia` decimal(38,2) DEFAULT NULL,
+  `he_so` decimal(38,2) DEFAULT NULL,
+  `so_luong` decimal(38,2) DEFAULT NULL,
+  `ten_dich_vu` varchar(255) DEFAULT NULL,
+  `thanh_tien` decimal(38,2) DEFAULT NULL,
+  `tien_thuc_te` decimal(38,2) DEFAULT NULL,
+  `ma_hoa_don` int DEFAULT NULL,
+  PRIMARY KEY (`id`),
+  KEY `FK_chi_tiet_hoa_don_hoa_don` (`ma_hoa_don`),
+  CONSTRAINT `FK_chi_tiet_hoa_don_hoa_don` FOREIGN KEY (`ma_hoa_don`) REFERENCES `hoa_don` (`ma_hoa_don`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+
+CREATE TABLE IF NOT EXISTS `phieu_thu` (
+  `ma_phieu_thu` int NOT NULL AUTO_INCREMENT,
+  `ma_hoa_don` int DEFAULT NULL,
+  `ma_khach` int DEFAULT NULL,
+  `so_tien_thu` decimal(38,2) DEFAULT NULL,
+  `con_no` decimal(38,2) DEFAULT NULL,
+  `noi_dung_thu` varchar(255) DEFAULT NULL,
+  `ghi_chu` varchar(255) DEFAULT NULL,
+  `ngay_thu` date DEFAULT NULL,
+  `cap_nhat_lan_cuoi` date DEFAULT NULL,
+  `trang_thai` enum('hoatDong','daXoa') DEFAULT 'hoatDong',
+  PRIMARY KEY (`ma_phieu_thu`),
+  KEY `FK_phieu_thu_hoa_don` (`ma_hoa_don`),
+  KEY `FK_phieu_thu_khach_thue` (`ma_khach`),
+  CONSTRAINT `FK_phieu_thu_hoa_don` FOREIGN KEY (`ma_hoa_don`) REFERENCES `hoa_don` (`ma_hoa_don`),
+  CONSTRAINT `FK_phieu_thu_khach_thue` FOREIGN KEY (`ma_khach`) REFERENCES `khach_thue` (`ma_khach`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+
+-- Bảng giá mặc định (ứng dụng luôn dùng bản ghi đầu tiên)
+INSERT INTO `dich_vu` (`don_gia_dien`, `don_gia_nuoc`, `don_gia_rac`, `don_gia_wifi`, `don_gia_cap`, `don_gia_khac`)
+SELECT 3500, 15000, 50000, 100000, 150000, 0
+WHERE NOT EXISTS (SELECT 1 FROM `dich_vu`);

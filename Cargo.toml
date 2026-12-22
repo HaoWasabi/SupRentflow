@@ -1,0 +1,55 @@
+[package]
+name = "so_tro_online"
+version = "0.1.0"
+edition = "2021"
+description = "Hệ thống quản lý sổ trọ trực tuyến - bản Rust (chuyển từ Spring Boot)"
+
+[dependencies]
+# Web
+axum = { version = "0.7", features = ["multipart"] }
+tokio = { version = "1", features = ["full"] }
+tower-http = { version = "0.5", features = ["cors", "trace"] }
+tokio-stream = "0.1"
+
+# Database
+sqlx = { version = "0.8", default-features = false, features = [
+    "runtime-tokio",
+    "tls-rustls",
+    "mysql",
+    "chrono",
+    "rust_decimal",
+    "macros",
+] }
+
+# Serialization / kiểu dữ liệu
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+chrono = { version = "0.4", features = ["serde"] }
+rust_decimal = { version = "1", features = ["serde-float"] }
+
+# Bảo mật
+jsonwebtoken = "9"
+bcrypt = "0.15"
+rand = "0.8"
+uuid = { version = "1", features = ["v4"] }
+
+# Tích hợp bên ngoài
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
+lettre = { version = "0.11", features = ["tokio1", "tokio1-native-tls"] }
+base64 = "0.22"
+urlencoding = "2"
+
+# Xuất / nhập file
+rust_xlsxwriter = "0.79"
+calamine = "0.26"
+docx-rs = "0.4"
+printpdf = "0.7"
+unicode-normalization = "0.1"
+
+# Tiện ích
+dotenvy = "0.15"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+
+[profile.release]
+opt-level = 3
