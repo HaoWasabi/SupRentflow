@@ -10,6 +10,7 @@ import { useTaiKhoanStore } from "@/zustand/taikhoan-store";
 import { Button } from "@/components/ui/button";
 import { RefreshCw, AlertCircle, Search, Filter, Download, Upload } from "lucide-react";
 import { Card, CardContent } from "@/components/ui/card";
+import { ErrorState, LoadingGrid } from "@/components/states";
 import { useToast } from "@/hook/useToast";
 import { Toast } from "@/components/toast";
 
@@ -264,49 +265,18 @@ export default function GridOfRoomCard({
 
     // Loading state
     if (loading) {
-        return (
-            <div className="space-y-6">
-                <div className="flex justify-center items-center py-16">
-                    <div className="text-center">
-                        <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-blue-600 mx-auto"></div>
-                        <p className="mt-4 text-gray-600">
-                            {language === 'vi' ? 'Đang tải danh sách phòng...' : 'Loading rooms...'}
-                        </p>
-                    </div>
-                </div>
-            </div>
-        );
+        return <LoadingGrid />;
     }
 
     // Error state
     if (error) {
+        const retryNote = retryCount > 0
+            ? (language === 'vi' ? ` (Đã thử ${retryCount} lần)` : ` (Tried ${retryCount} times)`)
+            : '';
         return (
-            <Card className="border-red-200 bg-red-50">
-                <CardContent className="p-8">
-                    <div className="text-center">
-                        <AlertCircle className="h-12 w-12 text-red-500 mx-auto mb-4" />
-                        <h3 className="text-lg font-semibold text-red-800 mb-2">
-                            {language === 'vi' ? 'Có lỗi xảy ra' : 'Something went wrong'}
-                        </h3>
-                        <p className="text-red-600 mb-6">
-                            {error}
-                        </p>
-                        <div className="flex gap-3 justify-center">
-                            <Button 
-                                onClick={handleRetry}
-                                variant="outline"
-                                className="border-red-300 text-red-700 hover:bg-red-100"
-                            >
-                                <RefreshCw className="w-4 h-4 mr-2" />
-                                {language === 'vi' ? 'Thử lại' : 'Try again'}
-                            </Button>
-                        </div>
-                        {retryCount > 0 && (
-                            <p className="text-sm text-red-500 mt-3">
-                                {language === 'vi' ? `Đã thử ${retryCount} lần` : `Tried ${retryCount} times`}
-                            </p>
-                        )}
-                    </div>
+            <Card className="border-red-200">
+                <CardContent className="p-0">
+                    <ErrorState message={`${error}${retryNote}`} onRetry={handleRetry} />
                 </CardContent>
             </Card>
         );

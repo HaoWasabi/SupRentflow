@@ -7,6 +7,8 @@ import { useLanguageStore } from "@/zustand/language-tranlator";
 import TenantComponent from "./tenant-component";
 import Pagination from "./pagination";
 import { useAuthGuard } from "@/hook/useAuthGuard";
+import { EmptyState, ErrorState, LoadingGrid } from "@/components/states";
+import { SearchX, Users } from "lucide-react";
 
 interface ListOfTenantsProps {
     searchTerm: string;
@@ -112,42 +114,30 @@ export default function ListOfTenants({ searchTerm, statusFilter, refreshTrigger
     };
 
     if (loading) {
-        return (
-            <div className="flex justify-center items-center h-48">
-                <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-blue-600"></div>
-                <span className="ml-2 text-gray-600">
-                    {language === 'vi' ? 'Đang tải...' : 'Loading...'}
-                </span>
-            </div>
-        );
+        return <LoadingGrid />;
     }
 
     if (error) {
         return (
-            <div className="flex justify-center items-center h-48">
-                <div className="text-center">
-                    <p className="text-red-600 mb-2">{error}</p>
-                    <button 
-                        onClick={() => loadTenants(0, searchTerm, statusFilter, false)} 
-                        className="px-4 py-2 bg-blue-600 text-white rounded hover:bg-blue-700"
-                    >
-                        {language === 'vi' ? 'Thử lại' : 'Try Again'}
-                    </button>
-                </div>
-            </div>
+            <ErrorState
+                message={error}
+                onRetry={() => loadTenants(0, searchTerm, statusFilter, false)}
+            />
         );
     }
 
     if (filteredTenants.length === 0) {
+        const filtered = !!(searchTerm || statusFilter);
         return (
-            <div className="flex justify-center items-center h-48">
-                <p className="text-gray-600">
-                    {searchTerm || statusFilter
-                        ? (language === 'vi' ? 'Không tìm thấy khách thuê' : 'No tenant found')
-                        : (language === 'vi' ? 'Không có khách thuê nào' : 'No tenants found')
-                    }
-                </p>
-            </div>
+            <EmptyState
+                icon={filtered ? SearchX : Users}
+                title={filtered
+                    ? (language === 'vi' ? 'Không tìm thấy khách thuê' : 'No tenant found')
+                    : (language === 'vi' ? 'Chưa có khách thuê nào' : 'No tenants yet')}
+                description={filtered
+                    ? (language === 'vi' ? 'Thử đổi từ khóa hoặc bộ lọc trạng thái.' : 'Try a different keyword or status filter.')
+                    : (language === 'vi' ? 'Khách thuê bạn thêm sẽ hiện ở đây.' : 'Tenants you add will appear here.')}
+            />
         );
     }
 

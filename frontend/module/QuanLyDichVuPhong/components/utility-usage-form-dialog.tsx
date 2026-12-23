@@ -297,7 +297,7 @@ export default function UtilityUsageFormDialog({
                                                             <span className="font-medium">{room.tenPhong}</span>
                                                             <span className="text-xs text-gray-500">#{room.maPhong}</span>
                                                             {room.diaChi && (
-                                                                <span className="text-xs text-gray-400">• {room.diaChi}</span>
+                                                                <span className="text-xs text-gray-500">• {room.diaChi}</span>
                                                             )}
                                                         </div>
                                                     </SelectItem>

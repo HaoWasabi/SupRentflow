@@ -14,6 +14,7 @@ import { currentManagerRoomApi } from "@/module/QuanLyPhong/api/api-quan-ly-phon
 import { UtilityUsageResponse } from "../types/utility-usage-types";
 import UtilityUsageCard from "./utility-usage-card";
 import UtilityUsageFormDialog from "./utility-usage-form-dialog";
+import { LoadingGrid } from "@/components/states";
 
 interface Room {
     maPhong: number;
@@ -121,16 +122,7 @@ export default function UtilityUsageLayout() {
     };
 
     if (loading) {
-        return (
-            <div className="flex justify-center items-center h-64">
-                <div className="flex items-center gap-3">
-                    <div className="h-8 w-8 animate-spin rounded-full border-4 border-blue-500 border-t-transparent"></div>
-                    <p className="text-gray-600 font-medium">
-                        {language === 'vi' ? 'Đang tải dữ liệu...' : 'Loading data...'}
-                    </p>
-                </div>
-            </div>
-        );
+        return <LoadingGrid />;
     }
 
     return (

@@ -3,29 +3,26 @@
 import MainLayout from "@/components/main-layout";
 import DashboardManagementLayout from "@/module/QuanLyDashboard/components/dashboard-management-layout";
 import { useAuthGuard } from "@/hook/useAuthGuard";
+import PageLoader from "@/components/page-loader";
 
 export default function Home() {
   const { isAuthenticated, isLoading } = useAuthGuard();
 
   // Show loading during hydration
   if (isLoading) {
-    return (
-      <div className="min-h-screen flex items-center justify-center">
-        <div className="text-lg">Loading...</div>
-      </div>
-    );
+    return <PageLoader />;
   }
 
-  // Will redirect if not authenticated, so just return null briefly
+  // Đang chuyển hướng tới trang đăng nhập
   if (!isAuthenticated) {
-    return null;
+    return <PageLoader />;
   }
 
   return (
     <MainLayout>
-      <main>
+      <div>
         <DashboardManagementLayout />
-      </main>
+      </div>
     </MainLayout>
   );
 }

@@ -6,6 +6,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { useLanguageStore } from "@/zustand/language-tranlator"
+import { useConfirm } from "@/components/confirm-dialog"
 import { useToast } from "@/hook/useToast"
 import { Toast } from "@/components/toast"
 import { updateContract } from "../api/api-quan-ly-hop-dong"
@@ -95,6 +96,7 @@ export default function ContractRenewalDialog({
     onUpdate 
 }: ContractRenewalDialogProps) {
     const { language } = useLanguageStore()
+    const { confirm: askConfirm, ConfirmDialog } = useConfirm()
     const { toast, showSuccess, showError, removeToast } = useToast()
     
     const [isRenewing, setIsRenewing] = useState(false)
@@ -243,7 +245,7 @@ export default function ContractRenewalDialog({
             ? "Bạn có chắc chắn muốn hủy hợp đồng này không? Hành động này không thể hoàn tác."
             : "Are you sure you want to cancel this contract? This action cannot be undone."
 
-        if (!confirm(confirmMessage)) {
+        if (!(await askConfirm({ message: confirmMessage, destructive: true }))) {
             return
         }
 
@@ -495,6 +497,7 @@ export default function ContractRenewalDialog({
             </Dialog>
             
             {toast && <Toast {...toast} onClose={removeToast} />}
+            <ConfirmDialog />
         </>
     )
 }

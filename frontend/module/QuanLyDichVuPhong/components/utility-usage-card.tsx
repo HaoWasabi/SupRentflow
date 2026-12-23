@@ -11,6 +11,7 @@ import {
     DropdownMenuLabel
 } from "@/components/ui/dropdown-menu";
 import { useLanguageStore } from "@/zustand/language-tranlator";
+import { useConfirm } from "@/components/confirm-dialog"
 import { UtilityUsageResponse } from "../types/utility-usage-types";
 import { 
     Calendar, 
@@ -38,6 +39,7 @@ interface UtilityUsageCardProps {
 
 export default function UtilityUsageCard({ utilityUsage, onUpdate, onDelete }: UtilityUsageCardProps) {
     const { language } = useLanguageStore();
+    const { confirm: askConfirm, ConfirmDialog } = useConfirm();
     const { showSuccess, showError } = useToast();
     const [isDeleting, setIsDeleting] = useState(false);
 
@@ -100,7 +102,7 @@ export default function UtilityUsageCard({ utilityUsage, onUpdate, onDelete }: U
             ? "Bạn có chắc chắn muốn xóa bản ghi này?"
             : "Are you sure you want to delete this record?";
         
-        if (!confirm(confirmMsg)) return;
+        if (!(await askConfirm({ message: confirmMsg, destructive: true }))) return;
 
         try {
             setIsDeleting(true);
@@ -116,6 +118,8 @@ export default function UtilityUsageCard({ utilityUsage, onUpdate, onDelete }: U
     };
 
     return (
+        <>
+        <ConfirmDialog />
         <Card className="w-full hover:shadow-2xl hover:scale-[1.02] transition-all duration-300 border-0 rounded-2xl bg-gradient-to-br from-white via-slate-50 to-blue-50/30 backdrop-blur-sm">
             <CardHeader className="pb-4">
                 <div className="flex items-start justify-between">
@@ -250,5 +254,6 @@ export default function UtilityUsageCard({ utilityUsage, onUpdate, onDelete }: U
                 </div>
             </CardContent>
         </Card>
+        </>
     );
 }

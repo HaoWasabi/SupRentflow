@@ -124,15 +124,19 @@ export default function LoginForm() {
                                     placeholder={language === 'vi' ? 'Nhập mật khẩu' : 'Enter your password'}
                                     //value={formData.password}
                                     //onChange={(e) => setFormData({ ...formData, password: e.target.value })}
+                                    autoComplete="current-password"
+                                    className="pr-12"
                                     required
                                 />
                                 <button
                                     disabled={isSubmitting}
                                     type="button"
                                     onClick={() => setShowPassword(!showPassword)}
-                                    className="absolute right-3 top-1/2 transform -translate-y-1/2 text-gray-500 hover:text-gray-700"
+                                    aria-label={showPassword ? (language === 'vi' ? 'Ẩn mật khẩu' : 'Hide password') : (language === 'vi' ? 'Hiện mật khẩu' : 'Show password')}
+                                    aria-pressed={showPassword}
+                                    className="absolute right-1 top-1/2 -translate-y-1/2 p-2 pointer-coarse:p-3 rounded text-gray-500 hover:text-gray-700"
                                 >
-                                    {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                                    {showPassword ? <EyeOff className="h-4 w-4" aria-hidden="true" /> : <Eye className="h-4 w-4" aria-hidden="true" />}
                                 </button>
                             </div>
                         </div>

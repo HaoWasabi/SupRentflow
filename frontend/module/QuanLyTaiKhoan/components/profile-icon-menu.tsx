@@ -38,25 +38,28 @@ export default function ProfileIconMenu() {
     return (
         <DropdownMenu>
             <DropdownMenuTrigger asChild>
-                <button className="p-2 rounded-md transition-colors hover:bg-muted">
-                    <CircleUser className="h-6 w-6 text-blue-500" />
+                <button
+                    type="button"
+                    aria-label={language === 'vi' ? 'Menu tài khoản' : 'Account menu'}
+                    className="p-2 pointer-coarse:p-2.5 rounded-md transition-colors hover:bg-muted"
+                >
+                    <CircleUser className="h-6 w-6 text-blue-600" aria-hidden="true" />
                 </button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end">
-                <DropdownMenuItem>
-                    <Link href="/user-profile" className="flex items-center gap-2">
-                        <SquareUserRound className="w-4 h-4" />
+                <DropdownMenuItem asChild>
+                    <Link href="/user-profile" className="flex items-center gap-2 pointer-coarse:min-h-11">
+                        <SquareUserRound className="w-4 h-4" aria-hidden="true" />
                         {language === 'vi' ? "Thông tin cá nhân" : 'User Profile'}
                     </Link>
                 </DropdownMenuItem>
-                <DropdownMenuItem>
-            </DropdownMenuItem>
-            <DropdownMenuSeparator />
-                <DropdownMenuItem >
-                    <button onClick={handleLogout}  className="p-0 w-full flex items-center gap-2">
-                        <LogOut className="w-4 h-4" />
-                        {language === 'vi' ? "Đăng xuất" : 'Log Out'}
-                    </button>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem
+                    onSelect={() => { void handleLogout() }}
+                    className="flex items-center gap-2 pointer-coarse:min-h-11"
+                >
+                    <LogOut className="w-4 h-4" aria-hidden="true" />
+                    {language === 'vi' ? "Đăng xuất" : 'Log Out'}
                 </DropdownMenuItem>
             </DropdownMenuContent>
         </DropdownMenu>

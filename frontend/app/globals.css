@@ -119,4 +119,26 @@
   body {
     @apply bg-background text-foreground;
   }
+
+  /* Focus ring cho mọi phần tử tương tác không tự định nghĩa focus style.
+     Các component shadcn dùng class outline-none (layer utilities) nên vẫn giữ ring riêng. */
+  a:focus-visible,
+  button:focus-visible,
+  summary:focus-visible,
+  [role="button"]:focus-visible,
+  [tabindex]:not([tabindex="-1"]):focus-visible {
+    outline: 2px solid var(--color-blue-600);
+    outline-offset: 2px;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+      scroll-behavior: auto !important;
+    }
+  }
 }

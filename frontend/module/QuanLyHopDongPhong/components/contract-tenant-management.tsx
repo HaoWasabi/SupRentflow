@@ -11,6 +11,7 @@ import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { useToast } from "@/hook/useToast"
 import { useLanguageStore } from "@/zustand/language-tranlator"
+import { useConfirm } from "@/components/confirm-dialog"
 import { Toast } from "@/components/toast"
 import { Trash2, Crown, Search, UserPlus, Users } from "lucide-react"
 
@@ -40,6 +41,7 @@ export default function ContractTenantManagement({
     onOpenChange 
 }: ContractTenantManagementProps) {
     const { language } = useLanguageStore()
+    const { confirm: askConfirm, ConfirmDialog } = useConfirm()
     const { toast, showSuccess, showError, removeToast } = useToast()
     
     const [internalOpen, setInternalOpen] = useState(false)
@@ -195,7 +197,7 @@ export default function ContractTenantManagement({
                 : `\n\nNote: Currently ${currentTenantCount}/${maximumTenants} tenants (over limit). Removing will help bring the count within limits.`
         }
 
-        if (!confirm(confirmMessage)) {
+        if (!(await askConfirm({ message: confirmMessage, destructive: true }))) {
             return
         }
 
@@ -300,7 +302,7 @@ export default function ContractTenantManagement({
                 ? `Bạn có chắc chắn muốn thêm ${tenantName} vào hợp đồng này không?`
                 : `Are you sure you want to add ${tenantName} to this contract?`
 
-            if (!confirm(confirmMessage)) {
+            if (!(await askConfirm({ message: confirmMessage }))) {
                 setIsAdding(null)
                 return
             }
@@ -685,6 +687,7 @@ export default function ContractTenantManagement({
                 </DialogFooter>
             </DialogContent>
             {toast && <Toast {...toast} onClose={removeToast} />}
+            <ConfirmDialog />
         </Dialog>
     )
 }

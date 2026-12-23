@@ -15,6 +15,7 @@ import {
 import { Calendar, DollarSign, Download, Eye, Trash2, FileText, Ban, MoreHorizontal} from "lucide-react"
 import { useCallback, useState } from "react"
 import { useLanguageStore } from "@/zustand/language-tranlator"
+import { useConfirm } from "@/components/confirm-dialog"
 import type { Invoice } from "../types/invoice"
 import { useToast } from "@/hook/useToast"
 import { Toast } from "@/components/toast"
@@ -29,6 +30,7 @@ interface InvoiceCardProps {
 
 export default function InvoiceCardComponent({ invoice, onDelete }: InvoiceCardProps) {
   const { language } = useLanguageStore()
+  const { confirm: askConfirm, ConfirmDialog } = useConfirm()
   const { toast, showSuccess, showError, removeToast } = useToast()
   const [isDeleting, setIsDeleting] = useState(false)
   const router = useRouter()
@@ -105,7 +107,7 @@ export default function InvoiceCardComponent({ invoice, onDelete }: InvoiceCardP
       language === "vi"
         ? "Bạn có chắc muốn xóa hóa đơn này không?"
         : "Are you sure you want to delete this invoice?"
-    if (!confirm(confirmMsg)) return
+    if (!(await askConfirm({ message: confirmMsg, destructive: true }))) return
 
     try {
       setIsDeleting(true)
@@ -355,6 +357,7 @@ export default function InvoiceCardComponent({ invoice, onDelete }: InvoiceCardP
           onClose={removeToast}
         />
       )}
+        <ConfirmDialog />
     </>
   )
 }

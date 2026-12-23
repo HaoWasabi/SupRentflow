@@ -1,0 +1,78 @@
+'use client';
+
+import Link from 'next/link';
+import { usePathname } from 'next/navigation';
+import {
+  Home, Users, Building, FileText, Receipt, Wrench, User, Settings, KeyRound, DollarSign,
+  type LucideIcon,
+} from 'lucide-react';
+import { cn } from '@/lib/utils';
+import { useLanguageStore } from '@/zustand/language-tranlator';
+
+export interface NavItem {
+  vietnam_name: string;
+  english_name: string;
+  href: string;
+  icon: LucideIcon;
+  /** Hiển thị trong thanh điều hướng chính */
+  primary?: boolean;
+}
+
+export const navigation: NavItem[] = [
+  { vietnam_name: 'Dashboard', english_name: 'Dashboard', href: '/', icon: Home, primary: true },
+  { vietnam_name: 'Khách thuê', english_name: 'Tenants', href: '/tenants', icon: Users, primary: true },
+  { vietnam_name: 'Phòng', english_name: 'Rooms', href: '/rooms', icon: Building, primary: true },
+  { vietnam_name: 'Hợp đồng', english_name: 'Contracts', href: '/contracts', icon: FileText, primary: true },
+  { vietnam_name: 'Hóa đơn', english_name: 'Invoices', href: '/invoices', icon: Receipt, primary: true },
+  { vietnam_name: 'Phiếu thu', english_name: 'Receipts', href: '/receipt', icon: DollarSign, primary: true },
+  { vietnam_name: 'Dịch vụ phòng', english_name: 'Room Services', href: '/room-services', icon: Wrench, primary: true },
+  { vietnam_name: 'Thông tin cá nhân', english_name: 'Profile', href: '/user-profile', icon: User },
+  { vietnam_name: 'Cài đặt', english_name: 'Settings', href: '/settings', icon: Settings },
+  { vietnam_name: 'Đổi mật khẩu', english_name: 'Change Password', href: '/user-profile/change-password', icon: KeyRound },
+];
+
+/** Tìm mục điều hướng khớp nhất (đúng đường dẫn hoặc đường dẫn cha dài nhất). */
+export function findNavItem(pathname: string | null): NavItem | undefined {
+  if (!pathname) return undefined;
+  const exact = navigation.find((n) => n.href === pathname);
+  if (exact) return exact;
+  return navigation
+    .filter((n) => n.href !== '/' && pathname.startsWith(n.href + '/'))
+    .sort((a, b) => b.href.length - a.href.length)[0];
+}
+
+export function isNavActive(pathname: string | null, href: string): boolean {
+  if (!pathname) return false;
+  return findNavItem(pathname)?.href === href;
+}
+
+export function NavLinks({ onNavigate }: { onNavigate?: () => void }) {
+  const pathname = usePathname();
+  const { language } = useLanguageStore();
+
+  return (
+    <nav aria-label={language === 'vi' ? 'Điều hướng chính' : 'Main navigation'} className="flex-1 px-4 py-4 space-y-1">
+      {navigation.filter((n) => n.primary).map((item) => {
+        const active = isNavActive(pathname, item.href);
+        return (
+          <Link
+            key={item.href}
+            href={item.href}
+            onClick={onNavigate}
+            aria-current={active ? 'page' : undefined}
+            className={cn(
+              'flex items-center gap-3 px-3 py-2 text-sm font-medium rounded-md transition-colors',
+              'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500',
+              active
+                ? 'bg-blue-50 text-blue-700 border-r-2 border-blue-600'
+                : 'text-gray-700 hover:bg-gray-50 hover:text-gray-900'
+            )}
+          >
+            <item.icon className="h-5 w-5" aria-hidden="true" />
+            {language === 'vi' ? item.vietnam_name : item.english_name}
+          </Link>
+        );
+      })}
+    </nav>
+  );
+}

@@ -139,7 +139,7 @@ export default function ContractCardComponent({ contract, onUpdate, onDelete }: 
                                         <Users className="h-4 w-4" />
                                         {language === "vi" ? "Khách:" : "Customer:"} <span className="font-medium text-gray-700">{contract.maKhachDaiDien}</span>
                                     </span>
-                                    <span className="text-gray-400">•</span>
+                                    <span className="text-gray-400" aria-hidden="true">•</span>
                                     <span className="flex items-center gap-1">
                                         <FileText className="h-4 w-4" />
                                         {language === "vi" ? "Phòng:" : "Room:"} <span className="font-medium text-gray-700">{contract.maPhong}</span>

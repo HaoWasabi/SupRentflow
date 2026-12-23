@@ -86,17 +86,23 @@ export function Toast({ message, type, duration = 5000, onClose }: ToastProps) {
     if (!mounted) return null;
 
     return createPortal(
-        <div className={getToastStyles()}>
-            {getIcon()}
+        <div
+            className={getToastStyles()}
+            role={type === 'error' || type === 'warning' ? 'alert' : 'status'}
+            aria-live={type === 'error' || type === 'warning' ? 'assertive' : 'polite'}
+            aria-atomic="true"
+        >
+            <span aria-hidden="true">{getIcon()}</span>
             <div className="flex-1 min-w-0">
                 <p className="text-sm font-medium break-words pr-2">{message}</p>
             </div>
             <button
                 onClick={handleClose}
-                className="flex-shrink-0 p-1 rounded-full hover:bg-black/10 dark:hover:bg-white/10 transition-colors"
-                aria-label="Close notification"
+                type="button"
+                className="flex-shrink-0 p-1 pointer-coarse:p-3 -m-1 pointer-coarse:-m-2 rounded-full hover:bg-black/10 dark:hover:bg-white/10 transition-colors"
+                aria-label="Đóng thông báo / Close notification"
             >
-                <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <svg aria-hidden="true" className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                     <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
                 </svg>
             </button>

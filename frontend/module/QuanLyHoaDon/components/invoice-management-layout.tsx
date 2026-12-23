@@ -2,8 +2,9 @@
 
 import { useState, useEffect, useCallback, useMemo } from "react";
 import { useLanguageStore } from "@/zustand/language-tranlator";
-import { Search, Calendar, X } from "lucide-react";
+import { Search, Calendar, X, Receipt, SearchX } from "lucide-react";
 import { Card, CardContent } from "@/components/ui/card";
+import { EmptyState, ErrorState, LoadingGrid } from "@/components/states";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
@@ -306,23 +307,27 @@ export default function InvoiceManagementLayout() {
             {/* Danh sách hóa đơn */}
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 {loading ? (
-                    <div className="col-span-full p-6">
-                        {language === "vi" ? "Đang tải..." : "Loading..."}
-                    </div>
+                    <LoadingGrid count={4} className="col-span-full" />
                 ) : error ? (
-                    <div className="col-span-full p-6 text-red-600">{error}</div>
+                    <ErrorState className="col-span-full" message={error} onRetry={fetchInvoices} />
                 ) : invoices.length === 0 ? (
-                    <div className="col-span-full p-6">
-                        {language === "vi"
-                            ? "Không có hóa đơn"
-                            : "No invoices found"}
-                    </div>
+                    <EmptyState
+                        className="col-span-full"
+                        icon={Receipt}
+                        title={language === "vi" ? "Chưa có hóa đơn nào" : "No invoices yet"}
+                        description={language === "vi"
+                            ? "Hóa đơn bạn lập hoặc tạo định kỳ sẽ hiện ở đây."
+                            : "Invoices you create or generate periodically will appear here."}
+                    />
                 ) : filteredInvoices.length === 0 ? (
-                    <div className="col-span-full p-6">
-                        {language === "vi"
-                            ? "Không tìm thấy hóa đơn phù hợp với bộ lọc"
-                            : "No invoices match the current filters"}
-                    </div>
+                    <EmptyState
+                        className="col-span-full"
+                        icon={SearchX}
+                        title={language === "vi" ? "Không có hóa đơn phù hợp" : "No matching invoices"}
+                        description={language === "vi"
+                            ? "Thử đổi từ khóa hoặc bộ lọc."
+                            : "Try a different keyword or filter."}
+                    />
                 ) : (
                     currentInvoices.map((inv) => (
                         <InvoiceCardComponent

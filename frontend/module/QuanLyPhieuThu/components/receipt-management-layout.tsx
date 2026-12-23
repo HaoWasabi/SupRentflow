@@ -1,6 +1,6 @@
 'use client'
 
-import React, { useState, useEffect } from 'react'
+import React, { useState } from 'react'
 import { Plus, Search, Filter, DollarSign, TrendingUp, FileText, Clock, Calendar, CalendarIcon } from 'lucide-react'
 import { format } from 'date-fns'
 import { Button } from '@/components/ui/button'
@@ -21,193 +21,39 @@ import CreateReceiptDialog from '@/module/QuanLyPhieuThu/components/create-recei
 import AutoReceiptDialog from '@/module/QuanLyPhieuThu/components/auto-receipt-dialog'
 import RevenueReportDialog from '@/module/QuanLyPhieuThu/components/revenue-report-dialog'
 import ReconciliationReportDialog from '@/module/QuanLyPhieuThu/components/reconciliation-report-dialog'
-import { getAllActiveReceipts } from '@/module/QuanLyPhieuThu/api/receipt-api'
 
 import { Receipt } from '../types/Receipt'
 import { Toast } from '@/components/toast'
-
-interface ReceiptSummary {
-    totalReceipts: number
-    totalAmount: number
-    monthlyRevenue: number
-    pendingReceipts: number
-}
+import { LoadingGrid } from '@/components/states'
+import { useReceipts } from '../hooks/use-receipts'
 
 export default function ReceiptManagementLayout() {
     const { language } = useLanguageStore()
     const { toast, showSuccess, showError, removeToast } = useToast()
     const { isAuthenticated, user, isLoading: authLoading } = useAuthGuard()
     
-    // State management
-    const [receipts, setReceipts] = useState<Receipt[]>([])
-    const [filteredReceipts, setFilteredReceipts] = useState<Receipt[]>([])
-    const [isLoading, setIsLoading] = useState(true)
-    const [hasError, setHasError] = useState(false)
-    const [searchTerm, setSearchTerm] = useState("")
-    const [filterStatus, setFilterStatus] = useState<"all" | "active" | "cancelled">("all")
-    const [startDate, setStartDate] = useState<Date | undefined>(undefined)
-    const [endDate, setEndDate] = useState<Date | undefined>(undefined)
-    const [summary, setSummary] = useState<ReceiptSummary>({
-        totalReceipts: 0,
-        totalAmount: 0,
-        monthlyRevenue: 0,
-        pendingReceipts: 0
-    })
-    
+    // Dữ liệu, bộ lọc, thống kê và phân trang nằm trong hook useReceipts
+    const {
+        receipts,
+        filteredReceipts,
+        currentPageReceipts,
+        summary,
+        isLoading,
+        hasError,
+        loadReceipts,
+        searchTerm, setSearchTerm,
+        filterStatus, setFilterStatus,
+        startDate, setStartDate,
+        endDate, setEndDate,
+        currentPage, setCurrentPage,
+        totalPages, startIndex, endIndex,
+    } = useReceipts(language, showError)
+
     // Dialog states
     const [showCreateDialog, setShowCreateDialog] = useState(false)
     const [showAutoReceiptDialog, setShowAutoReceiptDialog] = useState(false)
     const [showRevenueDialog, setShowRevenueDialog] = useState(false)
     const [showReconciliationDialog, setShowReconciliationDialog] = useState(false)
-
-    // Pagination
-    const [currentPage, setCurrentPage] = useState(1)
-    const itemsPerPage = 8
-
-    // Load receipts and calculate summary
-    const loadReceipts = async () => {
-        setIsLoading(true)
-        setHasError(false)
-        try {
-            const result = await getAllActiveReceipts()
-            
-            if (result.status === "success" && result.data && Array.isArray(result.data)) {
-                setReceipts(result.data)
-                setFilteredReceipts(result.data)
-                calculateSummary(result.data)
-                setHasError(false) // Success, even if empty array
-            } else {
-                // Handle API error response
-                const errorMessage = result.message || (language === "vi" ? "Không thể tải danh sách phiếu thu" : "Failed to load receipts")
-                showError(errorMessage)
-                console.error("API Error:", errorMessage)
-                
-                // Set empty data to prevent further errors
-                setReceipts([])
-                setFilteredReceipts([])
-                calculateSummary([])
-                setHasError(true) // Mark as error
-            }
-        } catch (error) {
-            // Handle network or other errors
-            console.error("Network Error loading receipts:", error)
-            const errorMessage = error instanceof Error ? error.message : "Unknown error occurred"
-            
-            // Show user-friendly error message
-            if (errorMessage.includes("401") || errorMessage.includes("Unauthorized")) {
-                showError(language === "vi" ? "Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại." : "Session expired. Please login again.")
-            } else if (errorMessage.includes("404")) {
-                showError(language === "vi" ? "Không tìm thấy dịch vụ phiếu thu" : "Receipt service not found")
-            } else if (errorMessage.includes("500")) {
-                showError(language === "vi" ? "Lỗi máy chủ nội bộ" : "Internal server error")
-            } else if (errorMessage.includes("Failed to fetch") || errorMessage.includes("NetworkError")) {
-                showError(language === "vi" ? "Không thể kết nối đến máy chủ" : "Unable to connect to server")
-            } else {
-                showError(language === "vi" ? "Lỗi khi tải danh sách phiếu thu" : "Error loading receipts")
-            }
-            
-            // Set empty data to prevent further errors
-            setReceipts([])
-            setFilteredReceipts([])
-            calculateSummary([])
-            setHasError(true) // Mark as error
-        } finally {
-            setIsLoading(false)
-        }
-    }
-
-    const calculateSummary = (receiptList: Receipt[]) => {
-        const currentMonth = new Date().getMonth() + 1
-        const currentYear = new Date().getFullYear()
-        
-        const totalAmount = receiptList.reduce((sum, receipt) => sum + receipt.soTienThu, 0)
-        const monthlyRevenue = receiptList
-            .filter(receipt => {
-                const receiptDate = new Date(receipt.ngayThu)
-                return receiptDate.getMonth() + 1 === currentMonth && receiptDate.getFullYear() === currentYear
-            })
-            .reduce((sum, receipt) => sum + receipt.soTienThu, 0)
-        
-        const pendingReceipts = receiptList.filter(receipt => 
-            receipt.trangThai !== "DA_XOA" && receipt.trangThai !== "CANCELLED"
-        ).length
-
-        setSummary({
-            totalReceipts: receiptList.length,
-            totalAmount,
-            monthlyRevenue,
-            pendingReceipts
-        })
-    }
-
-    // Filter and search logic
-    useEffect(() => {
-        let filtered = receipts
-
-        // Apply search filter
-        if (searchTerm) {
-            filtered = filtered.filter(receipt => 
-                receipt.maPhieuThu.toString().includes(searchTerm) ||
-                receipt.maHoaDon.toString().includes(searchTerm) ||
-                receipt.maKhachThue.toString().includes(searchTerm) ||
-                (receipt.ghiChu && receipt.ghiChu.toLowerCase().includes(searchTerm.toLowerCase()))
-            )
-        }
-
-        // Apply date range filter
-        if (startDate || endDate) {
-            filtered = filtered.filter(receipt => {
-                const receiptDate = new Date(receipt.ngayThu)
-                
-                // Check start date
-                if (startDate && receiptDate < startDate) {
-                    return false
-                }
-                
-                // Check end date (include the entire end date)
-                if (endDate) {
-                    const endOfDay = new Date(endDate)
-                    endOfDay.setHours(23, 59, 59, 999)
-                    if (receiptDate > endOfDay) {
-                        return false
-                    }
-                }
-                
-                return true
-            })
-        }
-
-        // Apply status filter
-        switch (filterStatus) {
-            case "active":
-                filtered = filtered.filter(receipt => 
-                    receipt.trangThai !== "DA_XOA" && receipt.trangThai !== "CANCELLED"
-                )
-                break
-            case "cancelled":
-                filtered = filtered.filter(receipt => 
-                    receipt.trangThai === "DA_XOA" || receipt.trangThai === "CANCELLED"
-                )
-                break
-            default:
-                // "all" - no additional filtering
-                break
-        }
-
-        setFilteredReceipts(filtered)
-        setCurrentPage(1) // Reset to first page when filters change
-    }, [searchTerm, filterStatus, receipts, startDate, endDate])
-
-    // Pagination calculations
-    const totalPages = Math.ceil(filteredReceipts.length / itemsPerPage)
-    const startIndex = (currentPage - 1) * itemsPerPage
-    const endIndex = startIndex + itemsPerPage
-    const currentPageReceipts = filteredReceipts.slice(startIndex, endIndex)
-
-    // Load data on mount
-    useEffect(() => {
-        loadReceipts()
-    }, [])
 
     const handleReceiptCreated = () => {
         loadReceipts()
@@ -222,16 +68,7 @@ export default function ReceiptManagementLayout() {
     }
 
     if (isLoading) {
-        return (
-            <div className="p-6">
-                <div className="flex items-center justify-center min-h-[400px]">
-                    <div className="text-center">
-                        <div className="animate-spin rounded-full h-12 w-12 border-4 border-blue-200 border-t-blue-500 mx-auto mb-4"></div>
-                        <p className="text-gray-600">{language === "vi" ? "Đang tải..." : "Loading..."}</p>
-                    </div>
-                </div>
-            </div>
-        )
+        return <LoadingGrid className="p-6" />
     }
 
     // Show error state only if there was an actual error

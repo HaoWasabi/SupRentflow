@@ -6,7 +6,9 @@ import { useEffect, useState, useCallback, useMemo } from "react";
 import { getAllActiveContractsPaged } from "../api/api-quan-ly-hop-dong";
 import PaginationComponent from "@/components/pagination";
 import { Button } from "@/components/ui/button";
-import { RefreshCw } from "lucide-react";
+import { FileText, RefreshCw, SearchX } from "lucide-react";
+import { useLanguageStore } from "@/zustand/language-tranlator";
+import { EmptyState, ErrorState, LoadingGrid } from "@/components/states";
 
 interface GridOfContractCardProps {
   refreshTrigger?: number;
@@ -23,6 +25,8 @@ export default function GridOfContractCard({
   startDate,
   endDate
 }: GridOfContractCardProps) {
+  const { language } = useLanguageStore();
+  const vi = language === "vi";
   const [contracts, setContracts] = useState<Contract[]>([]);
   const [allContracts, setAllContracts] = useState<Contract[]>([]); // Store all contracts for filtering
   const [loading, setLoading] = useState<boolean>(true);
@@ -191,53 +195,36 @@ export default function GridOfContractCard({
   }, [fetchContracts, currentPage]);
 
   if (loading) {
-    return (
-      <div className="p-6 flex justify-center items-center">
-        <div className="text-center">
-          <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-blue-600 mx-auto mb-2"></div>
-          <p>Loading contracts...</p>
-        </div>
-      </div>
-    );
-  }
-  
-  if (error) {
-    return (
-      <div className="p-6 text-center">
-        <div className="text-red-600 mb-4">{error}</div>
-        <Button 
-          onClick={() => fetchContracts(currentPage)}
-          variant="default"
-          className="gap-2"
-        >
-          <RefreshCw className="w-4 h-4" />
-          Retry
-        </Button>
-      </div>
-    );
+    return <LoadingGrid count={4} className="p-6" />;
   }
 
-  if (contracts.length === 0) {
+  if (error) {
+    return <ErrorState message={error} onRetry={() => fetchContracts(currentPage)} />;
+  }
+
+  const renderEmpty = () => {
+    const filtered = !!(searchTerm || selectedFilter);
     return (
-      <div className="p-6 text-center space-y-4">
-        <p className="text-gray-600">
-          {searchTerm || selectedFilter 
-            ? "No contracts match your search criteria."
-            : "No contracts found."
-          }
-        </p>
-        <Button 
-          onClick={handleRefresh}
-          variant="outline"
-          size="sm"
-          className="gap-2"
-          disabled={loading}
-        >
-          <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
-          Refresh
-        </Button>
-      </div>
+      <EmptyState
+        icon={filtered ? SearchX : FileText}
+        title={filtered
+          ? (vi ? "Không có hợp đồng phù hợp" : "No contracts match your search")
+          : (vi ? "Chưa có hợp đồng nào" : "No contracts yet")}
+        description={filtered
+          ? (vi ? "Thử đổi từ khóa, bộ lọc hoặc khoảng ngày." : "Try a different keyword, filter or date range.")
+          : (vi ? "Hợp đồng bạn tạo sẽ hiện ở đây." : "Contracts you create will appear here.")}
+        action={
+          <Button onClick={handleRefresh} variant="outline" size="sm" className="gap-2">
+            <RefreshCw className="w-4 h-4" aria-hidden="true" />
+            {vi ? "Tải lại" : "Refresh"}
+          </Button>
+        }
+      />
     );
+  };
+
+  if (contracts.length === 0) {
+    return renderEmpty();
   }
 
   return (
@@ -246,16 +233,20 @@ export default function GridOfContractCard({
       <div className="flex justify-between items-center">
         <div>
           <p className="text-lg font-semibold text-gray-900">
-            {filteredContracts.length} contract{filteredContracts.length !== 1 ? 's' : ''}
+            {vi
+              ? `${filteredContracts.length} hợp đồng`
+              : `${filteredContracts.length} contract${filteredContracts.length !== 1 ? 's' : ''}`}
             {(searchTerm || selectedFilter) && (
               <span className="text-sm text-blue-600 font-normal">
                 {" "}
-                (filtered from {allContracts.length} total)
+                {vi ? `(lọc từ ${allContracts.length} hợp đồng)` : `(filtered from ${allContracts.length} total)`}
               </span>
             )}
           </p>
           <p className="text-sm text-gray-600">
-            Showing {paginatedContracts.length} of {filteredContracts.length} contracts
+            {vi
+              ? `Đang hiển thị ${paginatedContracts.length} / ${filteredContracts.length} hợp đồng`
+              : `Showing ${paginatedContracts.length} of ${filteredContracts.length} contracts`}
           </p>
         </div>
         <Button 
@@ -265,8 +256,8 @@ export default function GridOfContractCard({
           className="gap-2"
           disabled={loading}
         >
-          <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
-          Refresh
+          <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} aria-hidden="true" />
+          {vi ? "Tải lại" : "Refresh"}
         </Button>
       </div>
 
@@ -282,14 +273,7 @@ export default function GridOfContractCard({
             />
           ))
         ) : (
-          <div className="col-span-full text-center py-8">
-            <p className="text-gray-500">
-              {searchTerm || selectedFilter 
-                ? "No contracts match your search criteria."
-                : "No contracts available."
-              }
-            </p>
-          </div>
+          <div className="col-span-full">{renderEmpty()}</div>
         )}
       </div>
 
