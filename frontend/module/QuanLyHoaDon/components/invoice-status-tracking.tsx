@@ -356,7 +356,7 @@ export default function InvoiceStatusTracking() {
                         <TabsContent value="overview" className="space-y-6">
                             {/* Summary Cards */}
                             <div className="grid grid-cols-2 md:grid-cols-4 lg:grid-cols-7 gap-6">
-                                <Card className="hover:shadow-lg hover:scale-[1.02] transition-all duration-300 border-0 rounded-2xl bg-gradient-to-br from-white via-gray-50 to-slate-50/30 backdrop-blur-sm shadow-md shadow-gray-100/50">
+                                <Card className="hover:shadow-lg transition-all duration-300 border-0 rounded-2xl bg-gradient-to-br from-white via-gray-50 to-slate-50/30 backdrop-blur-sm shadow-md shadow-gray-100/50">
                                     <CardContent className="p-6 text-center">
                                         <div className="relative h-12 w-12 bg-gradient-to-br from-gray-500 to-slate-600 rounded-xl flex items-center justify-center shadow-lg mx-auto mb-3">
                                             <BarChart3 className="h-6 w-6 text-white" />
@@ -367,7 +367,7 @@ export default function InvoiceStatusTracking() {
                                     </CardContent>
                                 </Card>
 
-                                <Card className="hover:shadow-lg hover:scale-[1.02] transition-all duration-300 border-0 rounded-2xl bg-gradient-to-br from-white via-green-50 to-emerald-50/30 backdrop-blur-sm shadow-md shadow-green-100/50">
+                                <Card className="hover:shadow-lg transition-all duration-300 border-0 rounded-2xl bg-gradient-to-br from-white via-green-50 to-emerald-50/30 backdrop-blur-sm shadow-md shadow-green-100/50">
                                     <CardContent className="p-6 text-center">
                                         <div className="relative h-12 w-12 bg-gradient-to-br from-green-500 to-emerald-600 rounded-xl flex items-center justify-center shadow-lg mx-auto mb-3">
                                             <CheckCircle className="h-6 w-6 text-white" />
@@ -378,7 +378,7 @@ export default function InvoiceStatusTracking() {
                                     </CardContent>
                                 </Card>
 
-                                <Card className="hover:shadow-lg hover:scale-[1.02] transition-all duration-300 border-0 rounded-2xl bg-gradient-to-br from-white via-yellow-50 to-amber-50/30 backdrop-blur-sm shadow-md shadow-yellow-100/50">
+                                <Card className="hover:shadow-lg transition-all duration-300 border-0 rounded-2xl bg-gradient-to-br from-white via-yellow-50 to-amber-50/30 backdrop-blur-sm shadow-md shadow-yellow-100/50">
                                     <CardContent className="p-6 text-center">
                                         <div className="relative h-12 w-12 bg-gradient-to-br from-yellow-500 to-amber-600 rounded-xl flex items-center justify-center shadow-lg mx-auto mb-3">
                                             <Clock className="h-6 w-6 text-white" />
@@ -389,7 +389,7 @@ export default function InvoiceStatusTracking() {
                                     </CardContent>
                                 </Card>
 
-                                <Card className="hover:shadow-lg hover:scale-[1.02] transition-all duration-300 border-0 rounded-2xl bg-gradient-to-br from-white via-red-50 to-rose-50/30 backdrop-blur-sm shadow-md shadow-red-100/50">
+                                <Card className="hover:shadow-lg transition-all duration-300 border-0 rounded-2xl bg-gradient-to-br from-white via-red-50 to-rose-50/30 backdrop-blur-sm shadow-md shadow-red-100/50">
                                     <CardContent className="p-6 text-center">
                                         <div className="relative h-12 w-12 bg-gradient-to-br from-red-500 to-rose-600 rounded-xl flex items-center justify-center shadow-lg mx-auto mb-3">
                                             <AlertTriangle className="h-6 w-6 text-white" />
@@ -400,7 +400,7 @@ export default function InvoiceStatusTracking() {
                                     </CardContent>
                                 </Card>
 
-                                <Card className="hover:shadow-lg hover:scale-[1.02] transition-all duration-300 border-0 rounded-2xl bg-gradient-to-br from-white via-slate-50 to-gray-50/30 backdrop-blur-sm shadow-md shadow-slate-100/50">
+                                <Card className="hover:shadow-lg transition-all duration-300 border-0 rounded-2xl bg-gradient-to-br from-white via-slate-50 to-gray-50/30 backdrop-blur-sm shadow-md shadow-slate-100/50">
                                     <CardContent className="p-6 text-center">
                                         <div className="relative h-12 w-12 bg-gradient-to-br from-slate-500 to-gray-600 rounded-xl flex items-center justify-center shadow-lg mx-auto mb-3">
                                             <XCircle className="h-6 w-6 text-white" />
@@ -411,7 +411,7 @@ export default function InvoiceStatusTracking() {
                                     </CardContent>
                                 </Card>
 
-                                <Card className="hover:shadow-lg hover:scale-[1.02] transition-all duration-300 border-0 rounded-2xl bg-gradient-to-br from-white via-emerald-50 to-green-50/30 backdrop-blur-sm shadow-md shadow-emerald-100/50">
+                                <Card className="hover:shadow-lg transition-all duration-300 border-0 rounded-2xl bg-gradient-to-br from-white via-emerald-50 to-green-50/30 backdrop-blur-sm shadow-md shadow-emerald-100/50">
                                     <CardContent className="p-6 text-center">
                                         <div className="relative h-12 w-12 bg-gradient-to-br from-emerald-500 to-green-600 rounded-xl flex items-center justify-center shadow-lg mx-auto mb-3">
                                             <TrendingUp className="h-6 w-6 text-white" />
@@ -422,7 +422,7 @@ export default function InvoiceStatusTracking() {
                                     </CardContent>
                                 </Card>
 
-                                <Card className="hover:shadow-lg hover:scale-[1.02] transition-all duration-300 border-0 rounded-2xl bg-gradient-to-br from-white via-orange-50 to-amber-50/30 backdrop-blur-sm shadow-md shadow-orange-100/50">
+                                <Card className="hover:shadow-lg transition-all duration-300 border-0 rounded-2xl bg-gradient-to-br from-white via-orange-50 to-amber-50/30 backdrop-blur-sm shadow-md shadow-orange-100/50">
                                     <CardContent className="p-6 text-center">
                                         <div className="relative h-12 w-12 bg-gradient-to-br from-orange-500 to-amber-600 rounded-xl flex items-center justify-center shadow-lg mx-auto mb-3">
                                             <AlertTriangle className="h-6 w-6 text-white" />

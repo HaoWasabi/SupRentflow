@@ -521,7 +521,7 @@ export default function DebtTracking() {
                                         return (
                                             <Card 
                                                 key={debt.maHoaDon} 
-                                                className={`hover:shadow-2xl hover:scale-[1.02] transition-all duration-300 border-0 rounded-2xl bg-gradient-to-br from-white via-slate-50 to-gray-50/30 backdrop-blur-sm ${
+                                                className={`hover:shadow-2xl transition-all duration-300 border-0 rounded-2xl bg-gradient-to-br from-white via-slate-50 to-gray-50/30 backdrop-blur-sm ${
                                                     debt.isOverdue ? 'border-l-4 border-l-red-500 shadow-xl shadow-red-100/50' : 'shadow-lg shadow-gray-100/50'
                                                 }`}
                                                 style={{ animationDelay: `${index * 100}ms` }}

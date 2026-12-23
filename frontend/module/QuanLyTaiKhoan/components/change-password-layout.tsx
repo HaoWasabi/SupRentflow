@@ -9,10 +9,10 @@ export default function AccountInformationLayout() {
     const {taiKhoan} = useTaiKhoanStore();
     
     return (
-        <main className="pt-8 px-4 lg:pl-70 flex flex-col gap-5">
+        <div className="pt-8 pb-8 px-4 lg:px-6 min-w-0 flex flex-col gap-5">
             <div className="flex items-center justify-center">
                 <ChangePasswordForm />
             </div>
-        </main>
+        </div>
     )
 }

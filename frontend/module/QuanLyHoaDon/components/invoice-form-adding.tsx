@@ -554,7 +554,7 @@ export function InvoiceFormAsDialog({ onSuccess }: { onSuccess?: () => void }) {
                     {language === "vi" ? "Thêm hóa đơn" : "Add Invoice"}
                 </Button>
             </DialogTrigger>
-            <DialogContent className="sm:min-w-[900px] lg:min-w-[1400px] max-h-[100vh] bg-gradient-to-br from-white via-slate-50 to-blue-50/30 backdrop-blur-sm border-0 shadow-2xl">
+            <DialogContent className="sm:max-w-[min(900px,calc(100vw-2rem))] lg:max-w-[min(1400px,calc(100vw-2rem))] max-h-[90vh] overflow-y-auto bg-gradient-to-br from-white via-slate-50 to-blue-50/30 backdrop-blur-sm border-0 shadow-2xl">
                 <DialogHeader className="pb-6">
                     <DialogTitle className="flex items-center gap-3 text-2xl font-bold text-gray-900 tracking-tight">
                         <div className="relative h-10 w-10 bg-gradient-to-br from-blue-500 to-indigo-600 rounded-xl flex items-center justify-center shadow-lg">

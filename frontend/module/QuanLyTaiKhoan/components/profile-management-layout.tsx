@@ -15,7 +15,7 @@ export default function ProfileManagementLayout() {
     const {language} = useLanguageStore();
 
     return (
-      <main className="pt-8 px-4 lg:pl-70 flex flex-col gap-5">
+      <div className="pt-8 pb-8 px-4 lg:px-6 min-w-0 flex flex-col gap-5">
         <div className="flex flex-col items-center justify-center gap-4">
           <ProfileInformationForm profile={taiKhoan as TaiKhoan} />
           <Card className="min-w-sm md:min-w-md lg:min-w-xl">
@@ -34,6 +34,6 @@ export default function ProfileManagementLayout() {
             </CardContent>
           </Card>
         </div>
-      </main>
+      </div>
     )
 }

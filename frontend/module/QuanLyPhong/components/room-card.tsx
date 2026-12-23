@@ -162,25 +162,25 @@ export default function RoomCardComponent({ room, onUpdate, onDelete }: RoomCard
 
     return (
         <>
-            <Card className="w-full hover:shadow-2xl hover:scale-[1.02] transition-all duration-300 border-0 rounded-2xl bg-gradient-to-br from-white via-slate-50 to-indigo-50/30 backdrop-blur-sm">
+            <Card className="w-full min-w-0 hover:shadow-2xl transition-shadow duration-300 border-0 rounded-2xl bg-gradient-to-br from-white via-slate-50 to-indigo-50/30 backdrop-blur-sm">
                 <CardHeader className="pb-4">
-                    <div className="flex items-start justify-between">
-                        <div className="flex flex-col space-y-2">
+                    <div className="flex flex-wrap items-start justify-between gap-2">
+                        <div className="flex min-w-0 flex-col space-y-2">
                             <div className="flex items-center gap-3">
-                                <div className="p-2 bg-gradient-to-br from-indigo-500 to-purple-600 rounded-xl shadow-lg">
-                                    <Building className="h-5 w-5 text-white" />
+                                <div className="shrink-0 p-2 bg-gradient-to-br from-indigo-500 to-purple-600 rounded-xl shadow-lg">
+                                    <Building className="h-5 w-5 text-white" aria-hidden="true" />
                                 </div>
-                                <h3 className="text-xl font-bold text-gray-900 tracking-tight">
+                                <h3 className="truncate text-xl font-bold text-gray-900 tracking-tight">
                                     {room.name}
                                 </h3>
                             </div>
-                            <div className="flex items-center gap-2 text-sm text-gray-600 ml-10">
-                                <Package className="h-4 w-4" />
+                            <div className="flex items-center gap-2 text-sm text-gray-600 ml-12 whitespace-nowrap">
+                                <Package className="h-4 w-4 shrink-0" aria-hidden="true" />
                                 <span>{language === 'vi' ? 'Mã phòng:' : 'Room ID:'} {room.room_id}</span>
                             </div>
                         </div>
                         
-                        <div className="flex items-center gap-3">
+                        <div className="flex shrink-0 items-center gap-3">
                             {getStatusBadge()}
                         </div>
                     </div>
@@ -197,13 +197,15 @@ export default function RoomCardComponent({ room, onUpdate, onDelete }: RoomCard
                         </div>
                         <div className="grid grid-cols-2 gap-3">
                             {/* Price Display */}
-                            <div className="bg-gradient-to-br from-emerald-50 to-green-50 rounded-lg p-3 border border-emerald-100">
-                                <div className="flex items-center gap-2 text-xs">
-                                    <DollarSign className="h-3 w-3 text-emerald-600" />
-                                    <span className="text-emerald-600 font-medium">
-                                        {language === 'vi' ? 'Giá thuê:' : 'Rent:'}
+                            <div className="bg-gradient-to-br from-emerald-50 to-green-50 rounded-lg p-3 border border-emerald-100 min-w-0">
+                                <div className="flex items-center gap-1.5 text-xs">
+                                    <DollarSign className="h-3 w-3 shrink-0 text-emerald-600" aria-hidden="true" />
+                                    <span className="text-emerald-700 font-medium">
+                                        {language === 'vi' ? 'Giá thuê' : 'Rent'}
                                     </span>
-                                    <span className="text-emerald-800 font-semibold">
+                                </div>
+                                <div className="mt-1 text-sm">
+                                    <span className="text-emerald-800 font-semibold whitespace-nowrap">
                                         {formatPrice(room.baseRent)} VND
                                     </span>
                                 </div>
@@ -223,13 +225,15 @@ export default function RoomCardComponent({ room, onUpdate, onDelete }: RoomCard
                             </div> */}
 
                             {/* Maximum Tenants Display */}
-                            <div className="bg-gradient-to-br from-blue-50 to-indigo-50 rounded-lg p-3 border border-blue-100">
-                                <div className="flex items-center gap-2 text-xs">
-                                    <Users className="h-3 w-3 text-blue-600" />
-                                    <span className="text-blue-600 font-medium">
-                                        {language === 'vi' ? 'Tối đa:' : 'Max:'}
+                            <div className="bg-gradient-to-br from-blue-50 to-indigo-50 rounded-lg p-3 border border-blue-100 min-w-0">
+                                <div className="flex items-center gap-1.5 text-xs">
+                                    <Users className="h-3 w-3 shrink-0 text-blue-600" aria-hidden="true" />
+                                    <span className="text-blue-700 font-medium">
+                                        {language === 'vi' ? 'Tối đa' : 'Max'}
                                     </span>
-                                    <span className="text-blue-800 font-semibold">
+                                </div>
+                                <div className="mt-1 text-sm">
+                                    <span className="text-blue-800 font-semibold whitespace-nowrap">
                                         {room.maxTenants || 4} {language === 'vi' ? 'người' : 'people'}
                                     </span>
                                 </div>
@@ -238,30 +242,30 @@ export default function RoomCardComponent({ room, onUpdate, onDelete }: RoomCard
                     </div>
 
                     {/* Action Buttons */}
-                    <div className="bg-gradient-to-r from-slate-50 to-gray-50 rounded-xl p-4 border border-gray-100">
-                        <div className="flex items-center justify-between gap-3">
-                            <div className="flex items-center gap-2">
-                                <div className="w-2 h-2 rounded-full bg-gradient-to-r from-gray-500 to-slate-500"></div>
-                                <span className="text-sm font-semibold text-gray-700 uppercase tracking-wider">{language === 'vi' ? 'Hành động' : 'Actions'}</span>
-                            </div>
-                            
-                            <div className="flex items-center gap-2">
+                    <div>
+                        <div className="flex items-center gap-2">
+                            <div className="flex w-full items-center gap-2">
                                 {/* View Details Button */}
                                 <Button 
                                     variant="outline" 
                                     size="sm"
                                     onClick={() => setViewDialogOpen(true)}
-                                    className="rounded-lg border-2 border-blue-200 hover:border-blue-300 hover:bg-blue-50 text-blue-700 font-medium transition-all duration-200"
+                                    className="flex-1 min-w-0 rounded-lg border-2 border-blue-200 hover:border-blue-300 hover:bg-blue-50 text-blue-700 font-medium transition-all duration-200"
                                 >
-                                    <Eye className="h-4 w-4 mr-2" />
+                                    <Eye className="h-4 w-4" aria-hidden="true" />
                                     {language === 'vi' ? 'Xem chi tiết' : 'View Details'}
                                 </Button>
 
                                 {/* Actions Dropdown */}
                                 <DropdownMenu>
                                     <DropdownMenuTrigger asChild>
-                                        <Button variant="outline" size="sm" className="rounded-lg border-2 border-gray-200 hover:border-gray-300 hover:bg-gray-50 text-gray-700">
-                                            <MoreHorizontal className="h-4 w-4" />
+                                        <Button
+                                            variant="outline"
+                                            size="sm"
+                                            aria-label={language === 'vi' ? 'Thao tác khác' : 'More actions'}
+                                            className="shrink-0 rounded-lg border-2 border-gray-200 hover:border-gray-300 hover:bg-gray-50 text-gray-700"
+                                        >
+                                            <MoreHorizontal className="h-4 w-4" aria-hidden="true" />
                                         </Button>
                                     </DropdownMenuTrigger>
                                     <DropdownMenuContent align="end" className="w-48">

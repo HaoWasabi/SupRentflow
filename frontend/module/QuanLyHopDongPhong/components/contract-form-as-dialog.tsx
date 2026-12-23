@@ -33,7 +33,7 @@ export function ContractFormAsDialog() {
                         {language === 'vi' ? 'Thêm hợp đồng mới' : 'Add Contract'}
                     </Button>
                 </DialogTrigger>
-                <DialogContent className="sm:min-w-[640px] lg:min-w-[800px]">
+                <DialogContent className="sm:max-w-[min(640px,calc(100vw-2rem))] lg:max-w-[min(800px,calc(100vw-2rem))]">
                     <DialogHeader>
                         <DialogTitle className="text-3xl">
                             {language === 'vi' ? 'Thêm hợp đồng mới' : 'Add New Contract'}

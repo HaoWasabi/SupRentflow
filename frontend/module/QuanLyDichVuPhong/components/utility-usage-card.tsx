@@ -120,7 +120,7 @@ export default function UtilityUsageCard({ utilityUsage, onUpdate, onDelete }: U
     return (
         <>
         <ConfirmDialog />
-        <Card className="w-full hover:shadow-2xl hover:scale-[1.02] transition-all duration-300 border-0 rounded-2xl bg-gradient-to-br from-white via-slate-50 to-blue-50/30 backdrop-blur-sm">
+        <Card className="w-full hover:shadow-2xl transition-all duration-300 border-0 rounded-2xl bg-gradient-to-br from-white via-slate-50 to-blue-50/30 backdrop-blur-sm">
             <CardHeader className="pb-4">
                 <div className="flex items-start justify-between">
                     <div className="flex items-center gap-4">

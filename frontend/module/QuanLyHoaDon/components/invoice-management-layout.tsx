@@ -149,7 +149,7 @@ export default function InvoiceManagementLayout() {
     }, [searchQuery, startDate, endDate, selectedFilter]);
 
         return (
-        <main className="pt-8 px-4 lg:pl-70 flex flex-col gap-5">
+        <div className="pt-8 pb-8 px-4 lg:px-6 min-w-0 flex flex-col gap-5">
             {/* Header */}
             <div className="flex justify-between items-center">
                 <div>
@@ -361,6 +361,6 @@ export default function InvoiceManagementLayout() {
                     </CardContent>
                 </Card>
             )}
-        </main>
+        </div>
     );
 }

@@ -56,7 +56,7 @@ export default function RoomServiceManagementLayout() {
 
     if (!isAuthenticated || loading) {
         return (
-            <main className="pt-8 px-4 lg:pl-70 flex flex-col gap-5">
+            <div className="pt-8 pb-8 px-4 lg:px-6 min-w-0 flex flex-col gap-5">
                 <div className="flex justify-center items-center h-64">
                     <div className="flex items-center gap-3">
                         <div className="h-8 w-8 animate-spin rounded-full border-4 border-blue-500 border-t-transparent"></div>
@@ -68,12 +68,12 @@ export default function RoomServiceManagementLayout() {
                         </p>
                     </div>
                 </div>
-            </main>
+            </div>
         );
     }
 
     return (
-        <main className="pt-8 px-4 lg:pl-70 flex flex-col gap-8">
+        <div className="pt-8 pb-8 px-4 lg:px-6 min-w-0 flex flex-col gap-8">
             {/* Header */}
             <div className="bg-gradient-to-r from-blue-50 to-indigo-50 rounded-2xl p-6 border border-blue-100">
                 <div className="flex items-center gap-4">
@@ -139,6 +139,6 @@ export default function RoomServiceManagementLayout() {
                     />
                 </ToastContainer>
             )}
-        </main>
+        </div>
     );
 }

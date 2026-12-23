@@ -46,7 +46,7 @@ export default function TenantManagementLayout() {
     }
 
     return (
-        <main className="pt-8 px-4 lg:pl-70 flex flex-col gap-5">
+        <div className="pt-8 pb-8 px-4 lg:px-6 min-w-0 flex flex-col gap-5">
             <div className="flex flex-col sm:flex-row justify-between items-center">
                 <div>
                     <h1 className="text-2xl font-bold text-gray-900">
@@ -90,6 +90,6 @@ export default function TenantManagementLayout() {
                 </CardContent>
             </Card>
             <ListOfTenants searchTerm={searchTerm} statusFilter={statusFilter} refreshTrigger={refreshTrigger} />
-        </main>
+        </div>
     )
 }

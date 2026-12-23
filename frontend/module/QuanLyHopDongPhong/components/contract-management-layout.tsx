@@ -70,7 +70,7 @@ export default function ContractManagementLayout() {
     }
 
     return (
-        <main className="pt-8 px-4 lg:pl-70 flex flex-col gap-5">
+        <div className="pt-8 pb-8 px-4 lg:px-6 min-w-0 flex flex-col gap-5">
             <div className="flex justify-between items-center">
                 <div>
                     <h1 className="text-2xl font-bold text-gray-900">
@@ -213,6 +213,6 @@ export default function ContractManagementLayout() {
                 startDate={startDate}
                 endDate={endDate}
             />
-        </main>
+        </div>
     )
 }

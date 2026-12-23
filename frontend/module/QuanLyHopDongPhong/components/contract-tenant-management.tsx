@@ -401,7 +401,7 @@ export default function ContractTenantManagement({
     return (
         <Dialog open={isOpen} onOpenChange={setIsOpen}>
             {children && <DialogTrigger asChild>{children}</DialogTrigger>}
-            <DialogContent className="sm:min-w-[1200px] max-h-[90vh] overflow-hidden flex flex-col bg-gradient-to-br from-white via-slate-50 to-blue-50/30">
+            <DialogContent className="sm:max-w-[min(1200px,calc(100vw-2rem))] max-h-[90vh] overflow-hidden flex flex-col bg-gradient-to-br from-white via-slate-50 to-blue-50/30">
                 <DialogHeader className="pb-6">
                     <DialogTitle className="text-3xl font-bold text-gray-900 tracking-tight flex items-center gap-3">
                         <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-blue-500 to-indigo-600 flex items-center justify-center shadow-lg">

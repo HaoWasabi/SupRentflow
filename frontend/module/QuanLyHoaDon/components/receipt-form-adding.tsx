@@ -72,7 +72,7 @@ export function ReceiptFormAsDialog({ maHoaDon, onSuccess }: { maHoaDon: number;
         </Button>
       </DialogTrigger>
 
-      <DialogContent className="sm:min-w-[420px] lg:min-w-[520px]">
+      <DialogContent className="sm:max-w-[min(420px,calc(100vw-2rem))] lg:max-w-[min(520px,calc(100vw-2rem))]">
         <DialogHeader>
           <DialogTitle>{language === "vi" ? "Tạo phiếu thu" : "Create Receipt"}</DialogTitle>
           <DialogDescription>

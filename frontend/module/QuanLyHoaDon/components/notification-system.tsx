@@ -549,7 +549,7 @@ export default function NotificationSystem() {
 
                         <div className="space-y-4">
                             {templates.map((template) => (
-                                <Card key={template.id} className="border-0 rounded-2xl bg-gradient-to-br from-white via-slate-50 to-gray-50 shadow-lg hover:shadow-xl hover:scale-[1.02] transition-all duration-300">
+                                <Card key={template.id} className="border-0 rounded-2xl bg-gradient-to-br from-white via-slate-50 to-gray-50 shadow-lg hover:shadow-xl transition-all duration-300">
                                     <CardContent className="p-6">
                                         <div className="flex items-start justify-between">
                                             <div className="flex-1">
@@ -589,7 +589,7 @@ export default function NotificationSystem() {
                                 </Card>
                             ) : (
                                 notificationHistory.map((item) => (
-                                    <Card key={item.id} className="border-0 rounded-2xl bg-gradient-to-br from-white via-slate-50 to-blue-50/30 shadow-lg hover:shadow-xl hover:scale-[1.02] transition-all duration-300">
+                                    <Card key={item.id} className="border-0 rounded-2xl bg-gradient-to-br from-white via-slate-50 to-blue-50/30 shadow-lg hover:shadow-xl transition-all duration-300">
                                         <CardContent className="p-6">
                                             <div className="flex items-center justify-between">
                                                 <div className="flex items-center gap-3">
