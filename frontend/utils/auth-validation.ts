@@ -9,7 +9,8 @@ export function validateEmail(email: string): boolean {
         return false;
     }
 
-    const emailRegex = /^[a-zA-Z0-9._%+-]+@gmail\.com$/;
+    // Mọi tên miền hợp lệ (trước đây chỉ nhận @gmail.com)
+    const emailRegex = /^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9-]+(\.[a-zA-Z0-9-]+)*\.[a-zA-Z]{2,}$/;
     return emailRegex.test(trimmedEmail);
 }
 
