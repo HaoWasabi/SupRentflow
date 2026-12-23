@@ -5,12 +5,16 @@ target
 .idea
 .vscode
 
+# Frontend Next.js không thuộc image backend
+frontend
+**/node_modules
+
 # Không đưa bí mật vào image
 .env
 .env.*
 !.env.example
 
-*.log
+**/*.log
 README.md
 Dockerfile
 .dockerignore

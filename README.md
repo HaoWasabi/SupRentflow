@@ -60,6 +60,17 @@ Trên Windows, chạy các lệnh Cargo trong **x64 Native Tools Command Prompt 
 `link.exe` được tìm thấy là linker của MSVC chứ không phải `link.exe` của GNU
 coreutils; tránh đặt `/usr/bin` trước MSVC trong `PATH`.
 
+## Frontend
+Thư mục `frontend/` chứa giao diện Next.js 15, lấy từ frontend bản Java và nối với backend Rust này. Cần Node.js 18.18 trở lên.
+```bat
+cd frontend
+npm install
+npm run dev
+```
+Mở `http://localhost:3000`. Backend phải đang chạy ở `http://localhost:8080` và có
+`http://localhost:3000` trong `CORS_ORIGINS`. Nếu backend chạy ở địa chỉ khác, chép
+`frontend/.env.example` thành `frontend/.env.local` rồi sửa `NEXT_PUBLIC_API_URL`.
+Bản production: `npm run build` rồi `npm start`.
 ## Phân quyền
 
 - Công khai: `/api/auth/**`, `/api/chatbot/**`, `/oauth2/**`, `/login/oauth2/**`.
