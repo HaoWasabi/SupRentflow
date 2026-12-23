@@ -3,6 +3,7 @@
 //! Chuyển từ backend Spring Boot (`SoTroOnline_java/backend`), giữ nguyên các endpoint REST
 //! để frontend Next.js hiện tại chạy được mà không cần sửa.
 
+mod access;
 mod auth;
 mod config;
 mod error;

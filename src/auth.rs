@@ -4,8 +4,9 @@
 //! và `BCryptPasswordEncoder(12)` của bản Java.
 
 use axum::{
-    extract::{Request, State},
-    http::{header::AUTHORIZATION, HeaderMap, StatusCode},
+    async_trait,
+    extract::{FromRequestParts, Request, State},
+    http::{header::AUTHORIZATION, request::Parts, HeaderMap, StatusCode},
     middleware::Next,
     response::{IntoResponse, Response},
     Json,
@@ -17,7 +18,7 @@ use serde_json::json;
 
 use crate::{
     error::{AppError, AppResult},
-    modules::tai_khoan::{find_by_email, TaiKhoan},
+    modules::tai_khoan::{find_active_by_email, TaiKhoan},
     state::AppState,
 };
 
@@ -94,23 +95,40 @@ pub fn bearer_token(headers: &HeaderMap) -> Option<String> {
 }
 
 /// Tương đương `TaiKhoanService.getCurrentUserInfo(token)`: đọc header Authorization,
-/// kiểm tra JWT và tải tài khoản. Lỗi trả về "Invalid token".
+/// kiểm tra JWT và tải tài khoản **đang hoạt động**. Lỗi trả về "Invalid token".
 pub async fn current_user(state: &AppState, headers: &HeaderMap) -> AppResult<TaiKhoan> {
     let token = bearer_token(headers).ok_or_else(|| AppError::bad_request("Invalid token"))?;
     let email = validate_access_token(&state.config.jwt_secret, &token)
         .ok_or_else(|| AppError::bad_request("Invalid token"))?;
-    find_by_email(&state.db, &email)
+    find_active_by_email(&state.db, &email)
         .await?
         .ok_or_else(|| AppError::bad_request("Invalid token"))
 }
 
-/// Email người dùng đã xác thực, được middleware gắn vào request extensions.
+/// Người dùng đã xác thực, được middleware `require_auth` gắn vào request extensions.
+/// Dùng làm extractor trong handler: `user: AuthUser`.
 #[derive(Clone, Debug)]
 pub struct AuthUser {
+    pub id: i32,
+    #[allow(dead_code)]
     pub email: String,
 }
 
+#[async_trait]
+impl<S: Send + Sync> FromRequestParts<S> for AuthUser {
+    type Rejection = AppError;
+
+    async fn from_request_parts(parts: &mut Parts, _state: &S) -> Result<Self, Self::Rejection> {
+        parts
+            .extensions
+            .get::<AuthUser>()
+            .cloned()
+            .ok_or_else(|| AppError::unauthorized("Unauthorized - JWT token required"))
+    }
+}
+
 /// Middleware cho các route `/api/**` cần đăng nhập.
+/// Tài khoản đã bị xóa (`daXoa`) bị từ chối dù token còn hạn.
 pub async fn require_auth(State(state): State<AppState>, mut req: Request, next: Next) -> Response {
     let path = req.uri().path().to_string();
     let email = match bearer_token(req.headers())
@@ -120,9 +138,9 @@ pub async fn require_auth(State(state): State<AppState>, mut req: Request, next:
         None => return unauthorized(&path),
     };
 
-    match find_by_email(&state.db, &email).await {
-        Ok(Some(_)) => {
-            req.extensions_mut().insert(AuthUser { email });
+    match find_active_by_email(&state.db, &email).await {
+        Ok(Some(tk)) => {
+            req.extensions_mut().insert(AuthUser { id: tk.ma_tai_khoan, email });
             next.run(req).await
         }
         Ok(None) => unauthorized(&path),

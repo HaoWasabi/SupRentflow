@@ -1,4 +1,5 @@
 import { API_ORIGIN } from "@/utils/api-config";
+import { getAuthHeaders } from "@/utils/auth-api";
 
 export async function resetPasswordApi(email: string): Promise<{status: string; message: string}> {
     try {
@@ -39,9 +40,7 @@ export async function updateUserInformationApi(
     try {
         const response = await fetch(`${API_ORIGIN}/api/auth/update-user-information`, {
             method: 'PUT',
-            headers: {
-                'Content-Type': 'application/json',
-            },
+            headers: getAuthHeaders(),
             body: JSON.stringify({
                 maTaiKhoan: maTaiKhoan,
                 email: email,
@@ -75,9 +74,7 @@ export async function updatePasswordApi(
     try {
         const response = await fetch(`${API_ORIGIN}/api/auth/change-password`, {
             method: 'PUT',
-            headers: {
-                'Content-Type': 'application/json',
-            },
+            headers: getAuthHeaders(),
             body: JSON.stringify({
                 maTaiKhoan: maTaiKhoan,
                 matKhauMoi: matKhauMoi

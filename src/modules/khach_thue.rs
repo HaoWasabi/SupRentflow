@@ -15,6 +15,8 @@ use serde_json::{json, Value};
 use sqlx::{FromRow, MySql, MySqlPool, QueryBuilder};
 
 use crate::{
+    access::own_tenant,
+    auth::AuthUser,
     error::{AppError, AppResult},
     extract::{opt_i32, JsonBody},
     response::api,
@@ -76,16 +78,6 @@ impl From<&KhachThue> for KhachThueDto {
 pub async fn find_khach_thue(db: &MySqlPool, id: i32) -> AppResult<Option<KhachThue>> {
     let sql = format!("SELECT {KHACH_THUE_COLS} FROM khach_thue WHERE ma_khach = ?");
     Ok(sqlx::query_as::<_, KhachThue>(&sql).bind(id).fetch_optional(db).await?)
-}
-
-pub async fn is_active_tenant(db: &MySqlPool, id: i32) -> AppResult<bool> {
-    let count: i64 = sqlx::query_scalar(
-        "SELECT COUNT(*) FROM khach_thue WHERE ma_khach = ? AND trang_thai = 'hoatDong'",
-    )
-    .bind(id)
-    .fetch_one(db)
-    .await?;
-    Ok(count > 0)
 }
 
 // ============================================================================
@@ -329,7 +321,13 @@ pub fn router() -> Router<AppState> {
 }
 
 // POST /api/tenants/create
-async fn create_tenant(State(s): State<AppState>, JsonBody(req): JsonBody<KhachThueRequest>) -> Response {
+async fn create_tenant(
+    State(s): State<AppState>,
+    user: AuthUser,
+    JsonBody(mut req): JsonBody<KhachThueRequest>,
+) -> Response {
+    // Khách thuê luôn thuộc người đăng nhập
+    req.ma_nguoi_quan_ly = Some(user.id);
     match do_create(&s.db, req).await {
         Ok(dto) => api(201, "Tenant created successfully", dto).into_response(),
         Err(e) => error_reply(e, "Internal server error: ", false),
@@ -369,7 +367,10 @@ async fn do_create(db: &MySqlPool, req: KhachThueRequest) -> AppResult<KhachThue
 }
 
 // GET /api/tenants/:id
-async fn get_tenant(State(s): State<AppState>, Path(id): Path<i32>) -> Response {
+async fn get_tenant(State(s): State<AppState>, user: AuthUser, Path(id): Path<i32>) -> Response {
+    if own_tenant(&s.db, user.id, id).await.is_err() {
+        return error_reply(not_found(id), "", false);
+    }
     match find_khach_thue(&s.db, id).await {
         Ok(Some(kt)) => api(200, "Retrieved tenant successfully", KhachThueDto::from(&kt)).into_response(),
         Ok(None) => error_reply(not_found(id), "", false),
@@ -378,7 +379,9 @@ async fn get_tenant(State(s): State<AppState>, Path(id): Path<i32>) -> Response 
 }
 
 // GET /api/tenants
-async fn list_tenants(State(s): State<AppState>, Query(q): Query<ListQuery>) -> Response {
+async fn list_tenants(State(s): State<AppState>, user: AuthUser, Query(mut q): Query<ListQuery>) -> Response {
+    // Chỉ liệt kê khách của người đăng nhập
+    q.manager_id = Some(user.id);
     let page = i64::from(q.page.unwrap_or(0).max(0));
     let search = trimmed(&q.search);
     let filter = if let Some(term) = search {
@@ -401,9 +404,9 @@ async fn list_tenants(State(s): State<AppState>, Query(q): Query<ListQuery>) -> 
 }
 
 // GET /api/tenants/deleted
-async fn list_deleted(State(s): State<AppState>, Query(q): Query<ListQuery>) -> Response {
+async fn list_deleted(State(s): State<AppState>, user: AuthUser, Query(q): Query<ListQuery>) -> Response {
     let page = i64::from(q.page.unwrap_or(0).max(0));
-    let filter = TenantFilter { manager_id: None, status: StatusFilter::Deleted, search: None };
+    let filter = TenantFilter { manager_id: Some(user.id), status: StatusFilter::Deleted, search: None };
     list_response(&s.db, &filter, page, "Lấy danh sách khách thuê đã xóa thành công").await
 }
 
@@ -421,9 +424,13 @@ async fn list_response(db: &MySqlPool, f: &TenantFilter, page: i64, message: &st
 // PUT /api/tenants/:id
 async fn update_tenant(
     State(s): State<AppState>,
+    user: AuthUser,
     Path(id): Path<i32>,
     JsonBody(req): JsonBody<KhachThueRequest>,
 ) -> Response {
+    if own_tenant(&s.db, user.id, id).await.is_err() {
+        return error_reply(not_found(id), "", false);
+    }
     match do_update(&s.db, id, req).await {
         Ok(dto) => api(200, "Cập nhật khách thuê thành công", dto).into_response(),
         Err(e) => error_reply(e, "Lỗi hệ thống: ", true),
@@ -478,8 +485,12 @@ async fn do_update(db: &MySqlPool, id: i32, req: KhachThueRequest) -> AppResult<
 }
 
 // DELETE /api/tenants/:id (xóa mềm)
-async fn delete_tenant(State(s): State<AppState>, Path(id): Path<i32>) -> Response {
-    match do_delete(&s.db, id).await {
+async fn delete_tenant(State(s): State<AppState>, user: AuthUser, Path(id): Path<i32>) -> Response {
+    let result = match own_tenant(&s.db, user.id, id).await {
+        Ok(()) => do_delete(&s.db, id).await,
+        Err(_) => Err(not_found(id)),
+    };
+    match result {
         Ok(()) => Json(json!({
             "success": true,
             "message": "Khách thuê đã được đánh dấu xóa thành công",
@@ -520,7 +531,10 @@ async fn do_delete(db: &MySqlPool, id: i32) -> AppResult<()> {
 }
 
 // PUT /api/tenants/:id/restore
-async fn restore_tenant(State(s): State<AppState>, Path(id): Path<i32>) -> Response {
+async fn restore_tenant(State(s): State<AppState>, user: AuthUser, Path(id): Path<i32>) -> Response {
+    if own_tenant(&s.db, user.id, id).await.is_err() {
+        return error_reply(not_found(id), "", false);
+    }
     match do_restore(&s.db, id).await {
         Ok(dto) => api(200, "Khôi phục khách thuê thành công", dto).into_response(),
         Err(e) => error_reply(e, "Lỗi hệ thống: ", true),

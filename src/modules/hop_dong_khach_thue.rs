@@ -12,12 +12,14 @@ use axum::{
 use chrono::{Local, NaiveDate, NaiveDateTime};
 use serde::Deserialize;
 use serde_json::{json, Value};
-use sqlx::{FromRow, MySqlPool};
+use sqlx::{FromRow, MySql, MySqlPool, Transaction};
 
 use crate::{
+    access::{own_contract, own_room, own_tenant},
+    auth::AuthUser,
     error::{AppError, AppResult},
     extract::opt_i32,
-    modules::{hop_dong_phong, khach_thue::find_khach_thue},
+    modules::hop_dong_phong,
     response::{normalize_page, v2},
     state::AppState,
     utils::fmt_date,
@@ -87,21 +89,95 @@ pub async fn main_tenant(db: &MySqlPool, contract_id: i32) -> AppResult<Option<C
     Ok(main.or_else(|| tenants.into_iter().next()))
 }
 
-async fn count_active(db: &MySqlPool, contract_id: i32) -> AppResult<i64> {
+/// Số khách tối đa của hợp đồng = sức chứa của phòng (mặc định 4 nếu phòng chưa khai báo).
+pub const DEFAULT_MAX_TENANTS: i32 = 4;
+
+/// Khóa dòng hợp đồng và trả về `(trang_thai, ma_phong, so_luong_khach_toi_da)`.
+async fn lock_contract(
+    tx: &mut Transaction<'_, MySql>,
+    contract_id: i32,
+) -> AppResult<(Option<String>, Option<i32>, i32)> {
+    let row: Option<(Option<String>, Option<i32>, Option<i32>)> = sqlx::query_as(
+        "SELECT hdp.trang_thai, hdp.ma_phong, p.so_luong_khach_toi_da FROM hop_dong_phong hdp \
+         LEFT JOIN phong p ON p.ma_phong = hdp.ma_phong \
+         WHERE hdp.ma_hop_dong_phong = ? FOR UPDATE",
+    )
+    .bind(contract_id)
+    .fetch_optional(&mut **tx)
+    .await?;
+    let (status, room, max) =
+        row.ok_or_else(|| AppError::not_found(format!("Contract not found with id: {contract_id}")))?;
+    Ok((status, room, max.filter(|m| *m > 0).unwrap_or(DEFAULT_MAX_TENANTS)))
+}
+
+async fn count_active_tx(tx: &mut Transaction<'_, MySql>, contract_id: i32) -> AppResult<i64> {
     Ok(sqlx::query_scalar(
         "SELECT COUNT(*) FROM hop_dong_khach_thue WHERE ma_hop_dong_phong = ? AND trang_thai = 'hoatDong'",
     )
     .bind(contract_id)
-    .fetch_one(db)
+    .fetch_one(&mut **tx)
     .await?)
 }
 
-/// Thêm khách vào hợp đồng; khách đầu tiên (hoặc khi chưa có đại diện) thành khách đại diện.
-pub async fn add_tenant_to_contract(db: &MySqlPool, contract_id: i32, tenant_id: i32, max_tenants: i32) -> AppResult<()> {
-    let tenant = find_khach_thue(db, tenant_id)
-        .await?
-        .filter(|k| k.trang_thai.as_deref() == Some("hoatDong"))
-        .ok_or_else(|| AppError::bad_request(format!("Active tenant not found with ID: {tenant_id}")))?;
+/// Khách đang ở trong một hợp đồng hoạt động khác (khác `except_contract`) hay không.
+pub async fn tenant_in_other_contract<'e, E>(exec: E, tenant_id: i32, except_contract: i32) -> AppResult<bool>
+where
+    E: sqlx::Executor<'e, Database = MySql>,
+{
+    let count: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM hop_dong_khach_thue hdkt \
+         JOIN hop_dong_phong hdp ON hdp.ma_hop_dong_phong = hdkt.ma_hop_dong_phong \
+         WHERE hdkt.ma_khach = ? AND hdkt.trang_thai = 'hoatDong' AND hdp.trang_thai = 'hoatDong' \
+           AND hdkt.ma_hop_dong_phong <> ?",
+    )
+    .bind(tenant_id)
+    .bind(except_contract)
+    .fetch_one(exec)
+    .await?;
+    Ok(count > 0)
+}
+
+/// Ghi quan hệ hợp đồng – khách (dùng chung cho tạo hợp đồng và thêm khách).
+/// Cột (ma_hop_dong_phong, ma_khach) là UNIQUE: nếu khách từng rời hợp đồng này thì kích hoạt lại.
+pub async fn insert_contract_tenant(
+    tx: &mut Transaction<'_, MySql>,
+    contract_id: i32,
+    tenant_id: i32,
+    is_main: bool,
+) -> AppResult<()> {
+    sqlx::query(
+        "INSERT INTO hop_dong_khach_thue (ma_hop_dong_phong, ma_khach, ngay_vao_o, ngay_ra_o, \
+         la_khach_dai_dien, trang_thai) VALUES (?, ?, ?, NULL, ?, 'hoatDong') \
+         ON DUPLICATE KEY UPDATE trang_thai = 'hoatDong', ngay_vao_o = VALUES(ngay_vao_o), \
+         ngay_ra_o = NULL, la_khach_dai_dien = VALUES(la_khach_dai_dien)",
+    )
+    .bind(contract_id)
+    .bind(tenant_id)
+    .bind(Local::now().date_naive())
+    .bind(is_main)
+    .execute(&mut **tx)
+    .await?;
+    Ok(())
+}
+
+/// Thêm khách vào hợp đồng đang hoạt động; khách đầu tiên (hoặc khi chưa có đại diện)
+/// thành khách đại diện. Giới hạn số khách lấy từ sức chứa của phòng.
+/// Trả về số khách tối đa đã áp dụng.
+pub async fn add_tenant_to_contract(db: &MySqlPool, contract_id: i32, tenant_id: i32) -> AppResult<i32> {
+    let mut tx = db.begin().await?;
+    let (status, _room, max_tenants) = lock_contract(&mut tx, contract_id).await?;
+    if status.as_deref() != Some("hoatDong") {
+        return Err(AppError::bad_request("Contract is not active"));
+    }
+
+    let tenant: Option<(Option<String>,)> =
+        sqlx::query_as("SELECT trang_thai FROM khach_thue WHERE ma_khach = ? FOR UPDATE")
+            .bind(tenant_id)
+            .fetch_optional(&mut *tx)
+            .await?;
+    if !tenant.is_some_and(|(st,)| st.as_deref() == Some("hoatDong")) {
+        return Err(AppError::bad_request(format!("Active tenant not found with ID: {tenant_id}")));
+    }
 
     let already: i64 = sqlx::query_scalar(
         "SELECT COUNT(*) FROM hop_dong_khach_thue \
@@ -109,13 +185,15 @@ pub async fn add_tenant_to_contract(db: &MySqlPool, contract_id: i32, tenant_id:
     )
     .bind(contract_id)
     .bind(tenant_id)
-    .fetch_one(db)
+    .fetch_one(&mut *tx)
     .await?;
     if already > 0 {
         return Err(AppError::bad_request("Tenant is already in this contract"));
     }
-
-    if count_active(db, contract_id).await? >= i64::from(max_tenants) {
+    if tenant_in_other_contract(&mut *tx, tenant_id, contract_id).await? {
+        return Err(AppError::bad_request("Tenant is already in another active contract"));
+    }
+    if count_active_tx(&mut tx, contract_id).await? >= i64::from(max_tenants) {
         return Err(AppError::bad_request(format!(
             "Contract has reached maximum tenant limit: {max_tenants}"
         )));
@@ -126,65 +204,83 @@ pub async fn add_tenant_to_contract(db: &MySqlPool, contract_id: i32, tenant_id:
          WHERE ma_hop_dong_phong = ? AND la_khach_dai_dien = 1 AND trang_thai = 'hoatDong'",
     )
     .bind(contract_id)
-    .fetch_one(db)
+    .fetch_one(&mut *tx)
     .await?;
 
-    // Cột (ma_hop_dong_phong, ma_khach) là UNIQUE: nếu khách từng rời hợp đồng này thì kích hoạt lại.
-    sqlx::query(
-        "INSERT INTO hop_dong_khach_thue (ma_hop_dong_phong, ma_khach, ngay_vao_o, ngay_ra_o, \
-         la_khach_dai_dien, trang_thai) VALUES (?, ?, ?, NULL, ?, 'hoatDong') \
-         ON DUPLICATE KEY UPDATE trang_thai = 'hoatDong', ngay_vao_o = VALUES(ngay_vao_o), \
-         ngay_ra_o = NULL, la_khach_dai_dien = VALUES(la_khach_dai_dien)",
-    )
-    .bind(contract_id)
-    .bind(tenant.ma_khach)
-    .bind(Local::now().date_naive())
-    .bind(has_main == 0)
-    .execute(db)
-    .await?;
-    Ok(())
+    insert_contract_tenant(&mut tx, contract_id, tenant_id, has_main == 0).await?;
+    tx.commit().await?;
+    Ok(max_tenants)
 }
 
 /// Cho khách rời hợp đồng. Nếu là đại diện thì chuyển đại diện sang khách khác;
-/// nếu là khách cuối cùng thì chấm dứt hợp đồng và trả phòng.
+/// nếu là khách cuối cùng thì chấm dứt hợp đồng và trả phòng. Tất cả trong một transaction.
 pub async fn remove_tenant_from_contract(db: &MySqlPool, contract_id: i32, tenant_id: i32) -> AppResult<()> {
-    let tenants = contract_tenants(db, contract_id).await?;
+    let mut tx = db.begin().await?;
+    let (status, room_id, _) = lock_contract(&mut tx, contract_id).await?;
+
+    let sql = format!(
+        "{CONTRACT_TENANT_SELECT} WHERE hdkt.ma_hop_dong_phong = ? AND hdkt.trang_thai = 'hoatDong' \
+         ORDER BY hdkt.la_khach_dai_dien DESC, kt.ho_ten ASC"
+    );
+    let tenants = sqlx::query_as::<_, ContractTenant>(&sql)
+        .bind(contract_id)
+        .fetch_all(&mut *tx)
+        .await?;
     let current = tenants
         .iter()
         .find(|t| t.ma_khach == tenant_id)
         .cloned()
         .ok_or_else(|| AppError::bad_request("Tenant not found in this contract"))?;
-
-    if current.is_main() {
-        if let Some(next) = tenants.iter().find(|t| t.ma_khach != tenant_id) {
-            sqlx::query("UPDATE hop_dong_khach_thue SET la_khach_dai_dien = 1 WHERE ma_hop_dong_khach_thue = ?")
-                .bind(next.ma_hop_dong_khach_thue)
-                .execute(db)
-                .await?;
-        }
-    }
+    let today = Local::now().date_naive();
 
     sqlx::query(
         "UPDATE hop_dong_khach_thue SET trang_thai = 'daRa', ngay_ra_o = ?, la_khach_dai_dien = 0 \
          WHERE ma_hop_dong_khach_thue = ?",
     )
-    .bind(Local::now().date_naive())
+    .bind(today)
     .bind(current.ma_hop_dong_khach_thue)
-    .execute(db)
+    .execute(&mut *tx)
     .await?;
 
-    if count_active(db, contract_id).await? == 0 {
-        tracing::info!("Khách cuối cùng rời hợp đồng {contract_id}: chấm dứt hợp đồng và trả phòng");
-        if let Err(e) = hop_dong_phong::terminate_contract_when_empty(db, contract_id).await {
-            tracing::error!("Không chấm dứt được hợp đồng {contract_id}: {e}");
+    if current.is_main() {
+        if let Some(next) = tenants.iter().find(|t| t.ma_khach != tenant_id) {
+            sqlx::query("UPDATE hop_dong_khach_thue SET la_khach_dai_dien = 1 WHERE ma_hop_dong_khach_thue = ?")
+                .bind(next.ma_hop_dong_khach_thue)
+                .execute(&mut *tx)
+                .await?;
         }
     }
+
+    if count_active_tx(&mut tx, contract_id).await? == 0 && status.as_deref() == Some("hoatDong") {
+        tracing::info!("Khách cuối cùng rời hợp đồng {contract_id}: chấm dứt hợp đồng và trả phòng");
+        // Chấm dứt sớm: cắt ngày kết thúc về hôm nay; tiền cọc quyết toán sau bằng thanh lý
+        sqlx::query(
+            "UPDATE hop_dong_phong SET trang_thai = 'daXoa', \
+             ngay_ket_thuc = IF(ngay_ket_thuc IS NULL OR ngay_ket_thuc > ?, ?, ngay_ket_thuc) \
+             WHERE ma_hop_dong_phong = ?",
+        )
+        .bind(today)
+        .bind(today)
+        .bind(contract_id)
+        .execute(&mut *tx)
+        .await?;
+        if let Some(room_id) = room_id {
+            sqlx::query("UPDATE phong SET trang_thai = 'phongTrong' WHERE ma_phong = ? AND trang_thai = 'hoatDong'")
+                .bind(room_id)
+                .execute(&mut *tx)
+                .await?;
+        }
+    }
+    tx.commit().await?;
     Ok(())
 }
 
 /// Danh sách quan hệ hợp đồng đang hiệu lực của một khách.
 pub async fn tenant_active_contracts(db: &MySqlPool, tenant_id: i32) -> AppResult<Vec<ContractTenant>> {
-    let sql = format!("{CONTRACT_TENANT_SELECT} WHERE hdkt.ma_khach = ? AND hdkt.trang_thai = 'hoatDong'");
+    let sql = format!(
+        "{CONTRACT_TENANT_SELECT} JOIN hop_dong_phong hdp ON hdp.ma_hop_dong_phong = hdkt.ma_hop_dong_phong \
+         WHERE hdkt.ma_khach = ? AND hdkt.trang_thai = 'hoatDong' AND hdp.trang_thai = 'hoatDong'"
+    );
     Ok(sqlx::query_as::<_, ContractTenant>(&sql)
         .bind(tenant_id)
         .fetch_all(db)
@@ -203,17 +299,20 @@ struct AvailableTenant {
     email: Option<String>,
 }
 
-/// Khách chưa ở hợp đồng nào đang hiệu lực.
-pub async fn available_tenants(db: &MySqlPool) -> AppResult<Vec<Value>> {
+/// Khách (của người quản lý) chưa ở hợp đồng nào đang hiệu lực.
+pub async fn available_tenants(db: &MySqlPool, manager_id: i32) -> AppResult<Vec<Value>> {
     let rows = sqlx::query_as::<_, AvailableTenant>(
         "SELECT kt.ma_khach, kt.ho_ten, kt.ma_can_cuoc, kt.dien_thoai, kt.ngay_sinh, kt.thuong_tru, \
                 kt.trang_thai, kt.email \
          FROM khach_thue kt \
-         WHERE kt.trang_thai <> 'daXoa' AND NOT EXISTS ( \
+         WHERE kt.ma_nguoi_quan_ly = ? AND kt.trang_thai <> 'daXoa' AND NOT EXISTS ( \
              SELECT 1 FROM hop_dong_khach_thue hdkt \
-             WHERE hdkt.ma_khach = kt.ma_khach AND hdkt.trang_thai = 'hoatDong') \
+             JOIN hop_dong_phong hdp ON hdp.ma_hop_dong_phong = hdkt.ma_hop_dong_phong \
+             WHERE hdkt.ma_khach = kt.ma_khach AND hdkt.trang_thai = 'hoatDong' \
+               AND hdp.trang_thai = 'hoatDong') \
          ORDER BY kt.ngay_tao DESC",
     )
+    .bind(manager_id)
     .fetch_all(db)
     .await?;
 
@@ -234,24 +333,29 @@ pub async fn available_tenants(db: &MySqlPool) -> AppResult<Vec<Value>> {
         .collect())
 }
 
+/// Đổi khách đại diện (trong một transaction).
 pub async fn update_main_tenant(db: &MySqlPool, contract_id: i32, tenant_id: i32) -> AppResult<()> {
-    let tenants = contract_tenants(db, contract_id).await?;
-    let target = tenants
-        .iter()
-        .find(|t| t.ma_khach == tenant_id)
-        .ok_or_else(|| AppError::bad_request("Tenant not found in this contract"))?;
-
-    sqlx::query(
-        "UPDATE hop_dong_khach_thue SET la_khach_dai_dien = 0 \
-         WHERE ma_hop_dong_phong = ? AND trang_thai = 'hoatDong'",
+    let mut tx = db.begin().await?;
+    lock_contract(&mut tx, contract_id).await?;
+    let target: Option<(i32,)> = sqlx::query_as(
+        "SELECT ma_hop_dong_khach_thue FROM hop_dong_khach_thue \
+         WHERE ma_hop_dong_phong = ? AND ma_khach = ? AND trang_thai = 'hoatDong'",
     )
     .bind(contract_id)
-    .execute(db)
+    .bind(tenant_id)
+    .fetch_optional(&mut *tx)
     .await?;
-    sqlx::query("UPDATE hop_dong_khach_thue SET la_khach_dai_dien = 1 WHERE ma_hop_dong_khach_thue = ?")
-        .bind(target.ma_hop_dong_khach_thue)
-        .execute(db)
-        .await?;
+    let (target_id,) = target.ok_or_else(|| AppError::bad_request("Tenant not found in this contract"))?;
+
+    sqlx::query(
+        "UPDATE hop_dong_khach_thue SET la_khach_dai_dien = (ma_hop_dong_khach_thue = ?) \
+         WHERE ma_hop_dong_phong = ? AND trang_thai = 'hoatDong'",
+    )
+    .bind(target_id)
+    .bind(contract_id)
+    .execute(&mut *tx)
+    .await?;
+    tx.commit().await?;
     Ok(())
 }
 
@@ -278,7 +382,14 @@ fn error(status: StatusCode, msg: String) -> Response {
     (status, v2("error", msg)).into_response()
 }
 
-async fn get_contract_tenants(State(s): State<AppState>, Path(contract_id): Path<i32>) -> Response {
+fn access_error(e: AppError) -> Response {
+    error(StatusCode::NOT_FOUND, e.message())
+}
+
+async fn get_contract_tenants(State(s): State<AppState>, user: AuthUser, Path(contract_id): Path<i32>) -> Response {
+    if let Err(e) = own_contract(&s.db, user.id, contract_id).await {
+        return access_error(e);
+    }
     match contract_tenants(&s.db, contract_id).await {
         Ok(list) => v2("success", list.iter().map(ContractTenant::to_json).collect::<Vec<_>>()).into_response(),
         Err(e) => error(
@@ -288,39 +399,48 @@ async fn get_contract_tenants(State(s): State<AppState>, Path(contract_id): Path
     }
 }
 
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct MaxTenantsQuery {
-    #[serde(default, deserialize_with = "opt_i32")]
-    max_tenants: Option<i32>,
-}
-
 async fn add_tenant(
     State(s): State<AppState>,
+    user: AuthUser,
     Path((contract_id, tenant_id)): Path<(i32, i32)>,
-    Query(q): Query<MaxTenantsQuery>,
 ) -> Response {
-    match add_tenant_to_contract(&s.db, contract_id, tenant_id, q.max_tenants.unwrap_or(10)).await {
-        Ok(()) => v2("success", "Tenant added to contract successfully").into_response(),
+    let check = async {
+        own_contract(&s.db, user.id, contract_id).await?;
+        own_tenant(&s.db, user.id, tenant_id).await
+    };
+    if let Err(e) = check.await {
+        return access_error(e);
+    }
+    match add_tenant_to_contract(&s.db, contract_id, tenant_id).await {
+        Ok(_) => v2("success", "Tenant added to contract successfully").into_response(),
         Err(e) => error(StatusCode::BAD_REQUEST, e.message()),
     }
 }
 
-async fn remove_tenant(State(s): State<AppState>, Path((contract_id, tenant_id)): Path<(i32, i32)>) -> Response {
+async fn remove_tenant(State(s): State<AppState>, user: AuthUser, Path((contract_id, tenant_id)): Path<(i32, i32)>) -> Response {
+    if let Err(e) = own_contract(&s.db, user.id, contract_id).await {
+        return access_error(e);
+    }
     match remove_tenant_from_contract(&s.db, contract_id, tenant_id).await {
         Ok(()) => v2("success", "Tenant removed from contract successfully").into_response(),
         Err(e) => error(StatusCode::BAD_REQUEST, e.message()),
     }
 }
 
-async fn set_main_tenant(State(s): State<AppState>, Path((contract_id, tenant_id)): Path<(i32, i32)>) -> Response {
+async fn set_main_tenant(State(s): State<AppState>, user: AuthUser, Path((contract_id, tenant_id)): Path<(i32, i32)>) -> Response {
+    if let Err(e) = own_contract(&s.db, user.id, contract_id).await {
+        return access_error(e);
+    }
     match update_main_tenant(&s.db, contract_id, tenant_id).await {
         Ok(()) => v2("success", "Main tenant updated successfully").into_response(),
         Err(e) => error(StatusCode::BAD_REQUEST, e.message()),
     }
 }
 
-async fn check_tenant_contracts(State(s): State<AppState>, Path(tenant_id): Path<i32>) -> Response {
+async fn check_tenant_contracts(State(s): State<AppState>, user: AuthUser, Path(tenant_id): Path<i32>) -> Response {
+    if let Err(e) = own_tenant(&s.db, user.id, tenant_id).await {
+        return access_error(e);
+    }
     match tenant_active_contracts(&s.db, tenant_id).await {
         Ok(list) => {
             let mut result = json!({
@@ -348,8 +468,8 @@ async fn check_tenant_contracts(State(s): State<AppState>, Path(tenant_id): Path
     }
 }
 
-async fn get_available_tenants(State(s): State<AppState>) -> Response {
-    match available_tenants(&s.db).await {
+async fn get_available_tenants(State(s): State<AppState>, user: AuthUser) -> Response {
+    match available_tenants(&s.db, user.id).await {
         Ok(list) => v2("success", list).into_response(),
         Err(e) => error(
             StatusCode::INTERNAL_SERVER_ERROR,
@@ -359,7 +479,10 @@ async fn get_available_tenants(State(s): State<AppState>) -> Response {
 }
 
 /// Bản Java trả danh sách rỗng ở endpoint này; bản Rust trả dữ liệu thật.
-async fn get_room_tenants(State(s): State<AppState>, Path(room_id): Path<i32>) -> Response {
+async fn get_room_tenants(State(s): State<AppState>, user: AuthUser, Path(room_id): Path<i32>) -> Response {
+    if let Err(e) = own_room(&s.db, user.id, room_id).await {
+        return access_error(e);
+    }
     match hop_dong_phong::room_tenants(&s.db, room_id).await {
         Ok(list) => v2("success", list).into_response(),
         Err(e) => error(
@@ -391,9 +514,9 @@ struct DetailRow {
     trang_thai: Option<String>,
 }
 
-async fn get_all(State(s): State<AppState>, Query(q): Query<PageQuery>) -> Response {
+async fn get_all(State(s): State<AppState>, user: AuthUser, Query(q): Query<PageQuery>) -> Response {
     let (page, size) = normalize_page(q.page.map(i64::from), q.size.map(i64::from), 10);
-    match all_with_details(&s.db, page, size).await {
+    match all_with_details(&s.db, user.id, page, size).await {
         Ok(v) => v2("success", v).into_response(),
         Err(e) => error(
             StatusCode::BAD_REQUEST,
@@ -402,10 +525,13 @@ async fn get_all(State(s): State<AppState>, Query(q): Query<PageQuery>) -> Respo
     }
 }
 
-async fn all_with_details(db: &MySqlPool, page: i64, size: i64) -> AppResult<Value> {
+async fn all_with_details(db: &MySqlPool, manager_id: i32, page: i64, size: i64) -> AppResult<Value> {
     let total: i64 = sqlx::query_scalar(
-        "SELECT COUNT(*) FROM hop_dong_khach_thue WHERE trang_thai = 'hoatDong'",
+        "SELECT COUNT(*) FROM hop_dong_khach_thue hdkt \
+         JOIN hop_dong_phong hdp ON hdp.ma_hop_dong_phong = hdkt.ma_hop_dong_phong \
+         WHERE hdkt.trang_thai = 'hoatDong' AND hdp.ma_quan_ly = ?",
     )
+    .bind(manager_id)
     .fetch_one(db)
     .await?;
     let rows = sqlx::query_as::<_, DetailRow>(
@@ -417,9 +543,10 @@ async fn all_with_details(db: &MySqlPool, page: i64, size: i64) -> AppResult<Val
          JOIN hop_dong_phong hdp ON hdp.ma_hop_dong_phong = hdkt.ma_hop_dong_phong \
          LEFT JOIN phong p ON p.ma_phong = hdp.ma_phong \
          LEFT JOIN tai_khoan tk ON tk.ma_tai_khoan = hdp.ma_quan_ly \
-         WHERE hdkt.trang_thai = 'hoatDong' \
+         WHERE hdkt.trang_thai = 'hoatDong' AND hdp.ma_quan_ly = ? \
          ORDER BY hdkt.ma_hop_dong_khach_thue LIMIT ? OFFSET ?",
     )
+    .bind(manager_id)
     .bind(size)
     .bind(page * size)
     .fetch_all(db)

@@ -17,10 +17,15 @@ use serde_json::Value;
 use sqlx::{FromRow, MySql, MySqlPool, QueryBuilder};
 
 use crate::{
-    auth::current_user,
+    access::{own_contract, own_invoice},
+    auth::{current_user, AuthUser},
     error::{AppError, AppResult},
     extract::{opt_i32, JsonBody},
-    modules::{dich_vu::get_dich_vu, hop_dong_phong::find_contract, su_dung_dich_vu::find_usage_for_month},
+    modules::{
+        dich_vu::{get_dich_vu, DichVu},
+        hop_dong_phong::find_contract,
+        su_dung_dich_vu::find_usage_for_month,
+    },
     response::{v2, v2_status},
     services::{
         email::render_template,
@@ -76,7 +81,7 @@ const HOA_DON_SELECT: &str = "SELECT hd.ma_hoa_don, hd.tien_phong, hd.tien_dich_
      p.ten_phong, \
      (SELECT kt.ho_ten FROM hop_dong_khach_thue x JOIN khach_thue kt ON kt.ma_khach = x.ma_khach \
       WHERE x.ma_hop_dong_phong = hd.ma_hop_dong_phong AND x.la_khach_dai_dien = 1 \
-      AND x.trang_thai = 'hoatDong' LIMIT 1) AS ten_khach_thue, \
+      ORDER BY x.trang_thai = 'hoatDong' DESC LIMIT 1) AS ten_khach_thue, \
      hd.thang, hd.nam \
      FROM hoa_don hd \
      LEFT JOIN hop_dong_phong hdp ON hdp.ma_hop_dong_phong = hd.ma_hop_dong_phong \
@@ -126,109 +131,86 @@ pub async fn find_invoice(db: &MySqlPool, id: i32) -> AppResult<Option<HoaDon>> 
 }
 
 // ============================================================================
-// Tạo hóa đơn
+// Tính tiền (hàm thuần, có unit test)
 // ============================================================================
 
 fn round0(d: Decimal) -> Decimal {
     d.round_dp_with_strategy(0, RoundingStrategy::MidpointAwayFromZero)
 }
 
-struct NewDetail {
-    ten: &'static str,
-    don_gia: Decimal,
-    he_so: Decimal,
-    so_luong: i64,
-    tien_thuc_te: Decimal,
-    thanh_tien: Decimal,
+/// Số tiền theo số ngày ở thực tế: `round(amount * days / total_days)`.
+/// Không làm tròn hệ số trước khi nhân (17/30 ngày của 1.000.000đ = 566.667đ, không phải 570.000đ).
+pub fn prorate(amount: Decimal, days: i64, total_days: u32) -> Decimal {
+    if total_days == 0 {
+        return Decimal::ZERO;
+    }
+    round0(amount * Decimal::from(days) / Decimal::from(total_days))
 }
 
-/// Tạo hóa đơn tháng cho hợp đồng (logic giống `HoaDonService.createHoaDon`).
-///
-/// `require_usage = true` dùng cho job tự động: bỏ qua nếu chưa nhập chỉ số điện nước
-/// (giống `HopDongPhongProcessor`).
-pub async fn create_invoice(
-    state: &AppState,
-    contract_id: i32,
-    thang: i32,
-    nam: i32,
-    require_usage: bool,
-) -> AppResult<HoaDon> {
-    let db = &state.db;
-    let contract = find_contract(db, contract_id)
-        .await?
-        .ok_or_else(|| AppError::internal(format!("Không tìm thấy hợp đồng với mã {contract_id}")))?;
+#[derive(Debug, Clone, PartialEq)]
+pub struct NewDetail {
+    pub ten: &'static str,
+    pub don_gia: Decimal,
+    pub he_so: Decimal,
+    pub so_luong: i64,
+    pub tien_thuc_te: Decimal,
+    pub thanh_tien: Decimal,
+}
 
-    if !(1..=12).contains(&thang) {
-        return Err(AppError::internal(format!("Tháng không hợp lệ: {thang}")));
-    }
-    let month = thang as u32;
-    let (Some(bat_dau), Some(ket_thuc)) = (contract.ngay_bat_dau, contract.ngay_ket_thuc) else {
-        return Err(AppError::internal(format!(
-            "Hợp đồng {contract_id} không hoạt động trong tháng {thang}/{nam}"
-        )));
-    };
-    let current = (nam, month);
-    if !((bat_dau.year(), bat_dau.month()) <= current && (ket_thuc.year(), ket_thuc.month()) >= current) {
-        return Err(AppError::internal(format!(
-            "Hợp đồng {contract_id} không hoạt động trong tháng {thang}/{nam}"
-        )));
-    }
+/// Dịch vụ cố định khách đăng ký trong hợp đồng.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct ServiceFlags {
+    pub rac: bool,
+    pub wifi: bool,
+    pub cap: bool,
+    pub khac: bool,
+}
 
-    let exists: i64 = sqlx::query_scalar(
-        "SELECT COUNT(*) FROM hoa_don WHERE ma_hop_dong_phong = ? AND thang = ? AND nam = ?",
-    )
-    .bind(contract_id)
-    .bind(thang)
-    .bind(nam)
-    .fetch_one(db)
-    .await?;
-    if exists > 0 {
-        return Err(AppError::internal(format!(
-            "Hóa đơn của hợp đồng {contract_id} trong tháng {thang}/{nam} đã tồn tại"
-        )));
-    }
+#[derive(Debug)]
+pub struct InvoiceCalc {
+    pub details: Vec<NewDetail>,
+    pub tien_phong: Decimal,
+    pub tien_dich_vu: Decimal,
+    pub tong_tien: Decimal,
+}
 
-    // Hệ số = số ngày ở thực tế / số ngày trong tháng (làm tròn 2 chữ số)
-    let first_day = NaiveDate::from_ymd_opt(nam, month, 1)
-        .ok_or_else(|| AppError::internal("Ngày không hợp lệ"))?;
-    let total_days = days_in_month(nam, month);
-    let last_day = NaiveDate::from_ymd_opt(nam, month, total_days).unwrap_or(first_day);
-    let start = bat_dau.max(first_day);
-    let end = ket_thuc.min(last_day);
-    let so_ngay_o = (end - start).num_days() + 1;
-    let he_so = (Decimal::from(so_ngay_o) / Decimal::from(total_days))
+/// Số ngày ở trong tháng của khoảng `[start, end]`; `None` nếu không giao nhau.
+pub fn days_in_period(start: NaiveDate, end: NaiveDate, thang: u32, nam: i32) -> Option<(i64, u32)> {
+    let first_day = NaiveDate::from_ymd_opt(nam, thang, 1)?;
+    let total_days = days_in_month(nam, thang);
+    let last_day = NaiveDate::from_ymd_opt(nam, thang, total_days)?;
+    let from = start.max(first_day);
+    let to = end.min(last_day);
+    if to < from {
+        return None;
+    }
+    Some(((to - from).num_days() + 1, total_days))
+}
+
+/// Tính các dòng hóa đơn. Điện nước tính theo số dùng; phòng và dịch vụ cố định
+/// tính theo số ngày ở; dịch vụ cố định chỉ tính khi hợp đồng có đăng ký.
+pub fn compute_invoice(
+    gia_phong: Decimal,
+    so_ngay_o: i64,
+    total_days: u32,
+    prices: &DichVu,
+    flags: ServiceFlags,
+    so_dien: i64,
+    so_nuoc: i64,
+) -> InvoiceCalc {
+    // Hệ số chỉ để hiển thị (cột DECIMAL(38,2)); tiền tính từ số ngày chính xác
+    let he_so = (Decimal::from(so_ngay_o) / Decimal::from(total_days.max(1)))
         .round_dp_with_strategy(2, RoundingStrategy::MidpointAwayFromZero);
-
-    let gia_phong = contract.tien_phong.unwrap_or_default();
-    let tien_phong = round0(gia_phong * he_so);
-
-    let dich_vu = get_dich_vu(db).await?;
-    let room_id = contract.ma_phong.unwrap_or(0);
-    let usage = find_usage_for_month(db, room_id, month, nam).await?;
-    let (so_nuoc, so_dien) = match &usage {
-        Some(u) => (u.so_nuoc(), u.so_dien()),
-        None if require_usage => {
-            return Err(AppError::internal(format!(
-                "Không tìm thấy chỉ số điện nước của phòng {} tháng {thang} năm {nam}",
-                contract.ten_phong.clone().unwrap_or_default()
-            )))
-        }
-        None => {
-            tracing::warn!(
-                "Không tìm thấy chỉ số điện nước của phòng {room_id} tháng {thang}/{nam}, dùng giá trị 0"
-            );
-            (0, 0)
-        }
-    };
-
+    let tien_phong = prorate(gia_phong, so_ngay_o, total_days);
     let price = |p: Option<Decimal>| p.unwrap_or_default();
+
     let fixed = |ten: &'static str, p: Option<Decimal>| NewDetail {
         ten,
         don_gia: price(p),
         he_so,
         so_luong: 1,
         tien_thuc_te: price(p),
-        thanh_tien: round0(price(p) * he_so),
+        thanh_tien: prorate(price(p), so_ngay_o, total_days),
     };
     let metered = |ten: &'static str, p: Option<Decimal>, qty: i64| NewDetail {
         ten,
@@ -239,7 +221,7 @@ pub async fn create_invoice(
         thanh_tien: price(p) * Decimal::from(qty),
     };
 
-    let details = vec![
+    let mut details = vec![
         NewDetail {
             ten: "Tiền phòng",
             don_gia: gia_phong,
@@ -248,27 +230,122 @@ pub async fn create_invoice(
             tien_thuc_te: tien_phong,
             thanh_tien: tien_phong,
         },
-        metered("Tiền nước", dich_vu.don_gia_nuoc, so_nuoc),
-        metered("Tiền điện", dich_vu.don_gia_dien, so_dien),
-        fixed("Tiền rác", dich_vu.don_gia_rac),
-        fixed("Tiền wifi", dich_vu.don_gia_wifi),
-        fixed("Tiền Cáp", dich_vu.don_gia_cap),
-        fixed("Tiền Khác", dich_vu.don_gia_khac),
+        metered("Tiền nước", prices.don_gia_nuoc, so_nuoc),
+        metered("Tiền điện", prices.don_gia_dien, so_dien),
     ];
+    if flags.rac {
+        details.push(fixed("Tiền rác", prices.don_gia_rac));
+    }
+    if flags.wifi {
+        details.push(fixed("Tiền wifi", prices.don_gia_wifi));
+    }
+    if flags.cap {
+        details.push(fixed("Tiền Cáp", prices.don_gia_cap));
+    }
+    if flags.khac {
+        details.push(fixed("Tiền Khác", prices.don_gia_khac));
+    }
     let tien_dich_vu: Decimal = details.iter().skip(1).map(|d| d.thanh_tien).sum();
-    let tong_tien = tien_phong + tien_dich_vu;
+    InvoiceCalc {
+        tong_tien: tien_phong + tien_dich_vu,
+        details,
+        tien_phong,
+        tien_dich_vu,
+    }
+}
+
+// ============================================================================
+// Tạo hóa đơn
+// ============================================================================
+
+/// Tạo hóa đơn tháng cho hợp đồng. Bắt buộc đã nhập chỉ số điện nước của tháng.
+///
+/// Chống trùng hai lớp: khóa dòng hợp đồng (`FOR UPDATE`) khi kiểm tra + chèn, và unique index
+/// `(ma_hop_dong_phong, thang, nam, active_key)` trong CSDL (xem `migrations/upgrade_v2_integrity.sql`).
+pub async fn create_invoice(state: &AppState, contract_id: i32, thang: i32, nam: i32) -> AppResult<HoaDon> {
+    let db = &state.db;
+    let contract = find_contract(db, contract_id)
+        .await?
+        .ok_or_else(|| AppError::not_found(format!("Không tìm thấy hợp đồng với mã {contract_id}")))?;
+
+    if !(1..=12).contains(&thang) {
+        return Err(AppError::bad_request(format!("Tháng không hợp lệ: {thang}")));
+    }
+    let month = thang as u32;
+    let not_active = || {
+        AppError::bad_request(format!(
+            "Hợp đồng {contract_id} không có hiệu lực trong tháng {thang}/{nam}"
+        ))
+    };
+    let (Some(bat_dau), Some(ket_thuc)) = (contract.ngay_bat_dau, contract.billing_end()) else {
+        return Err(not_active());
+    };
+    let (so_ngay_o, total_days) =
+        days_in_period(bat_dau, ket_thuc, month, nam).ok_or_else(not_active)?;
+
+    let room_id = contract.ma_phong.unwrap_or(0);
+    let usage = find_usage_for_month(db, room_id, month, nam).await?.ok_or_else(|| {
+        AppError::bad_request(format!(
+            "Chưa nhập chỉ số điện nước của phòng {} tháng {thang}/{nam}",
+            contract.ten_phong.clone().unwrap_or_default()
+        ))
+    })?;
+    let (so_nuoc, so_dien) = (usage.so_nuoc(), usage.so_dien());
+    if so_nuoc < 0 || so_dien < 0 {
+        return Err(AppError::bad_request(format!(
+            "Chỉ số điện nước tháng {thang}/{nam} không hợp lệ (chỉ số mới nhỏ hơn chỉ số cũ)"
+        )));
+    }
+
+    let dich_vu = get_dich_vu(db).await?;
+    let flags = ServiceFlags {
+        rac: contract.dv_rac.unwrap_or(false),
+        wifi: contract.dv_wifi.unwrap_or(false),
+        cap: contract.dv_cap.unwrap_or(false),
+        khac: contract.dv_khac.unwrap_or(false),
+    };
+    let calc = compute_invoice(
+        contract.tien_phong.unwrap_or_default(),
+        so_ngay_o,
+        total_days,
+        &dich_vu,
+        flags,
+        so_dien,
+        so_nuoc,
+    );
 
     let mut tx = db.begin().await?;
+    // Khóa hợp đồng để hai request tạo hóa đơn cùng tháng không chạy song song
+    sqlx::query("SELECT ma_hop_dong_phong FROM hop_dong_phong WHERE ma_hop_dong_phong = ? FOR UPDATE")
+        .bind(contract_id)
+        .execute(&mut *tx)
+        .await?;
+    let exists: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM hoa_don WHERE ma_hop_dong_phong = ? AND thang = ? AND nam = ? \
+         AND trang_thai <> 'DA_XOA'",
+    )
+    .bind(contract_id)
+    .bind(thang)
+    .bind(nam)
+    .fetch_one(&mut *tx)
+    .await?;
+    if exists > 0 {
+        return Err(AppError::conflict(format!(
+            "Hóa đơn của hợp đồng {contract_id} trong tháng {thang}/{nam} đã tồn tại"
+        )));
+    }
+
     let result = sqlx::query(
         "INSERT INTO hoa_don (ma_hop_dong_phong, ngay_tao, tien_phong, tien_dich_vu, tong_tien, \
-         tien_con_no, trang_thai, noi_dung, thang, nam) VALUES (?, ?, ?, ?, ?, ?, 'CON_NO', ?, ?, ?)",
+         tien_con_no, trang_thai, noi_dung, thang, nam) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
     )
     .bind(contract_id)
     .bind(Local::now().date_naive())
-    .bind(tien_phong)
-    .bind(tien_dich_vu)
-    .bind(tong_tien)
-    .bind(tong_tien)
+    .bind(calc.tien_phong)
+    .bind(calc.tien_dich_vu)
+    .bind(calc.tong_tien)
+    .bind(calc.tong_tien)
+    .bind(if calc.tong_tien > Decimal::ZERO { "CON_NO" } else { "DA_THANH_TOAN" })
     .bind(format!("Hoa don thang {thang}/{nam}"))
     .bind(thang)
     .bind(nam)
@@ -276,7 +353,7 @@ pub async fn create_invoice(
     .await?;
     let invoice_id = result.last_insert_id() as i32;
 
-    for d in &details {
+    for d in &calc.details {
         sqlx::query(
             "INSERT INTO chi_tiet_hoa_don (ma_hoa_don, ten_dich_vu, don_gia, he_so, so_luong, \
              tien_thuc_te, thanh_tien) VALUES (?, ?, ?, ?, ?, ?, ?)",
@@ -327,9 +404,11 @@ async fn send_invoice_email(state: &AppState, hd: &HoaDon) -> AppResult<()> {
     .await?;
     let manager_name = manager.and_then(|m| m.0).unwrap_or_default();
 
+    // Chỉ gửi cho khách đang ở (khách đã rời không nhận hóa đơn mới)
     let tenants = sqlx::query_as::<_, TenantEmail>(
         "SELECT kt.ho_ten, kt.email FROM hop_dong_khach_thue hdkt \
-         JOIN khach_thue kt ON kt.ma_khach = hdkt.ma_khach WHERE hdkt.ma_hop_dong_phong = ?",
+         JOIN khach_thue kt ON kt.ma_khach = hdkt.ma_khach \
+         WHERE hdkt.ma_hop_dong_phong = ? AND hdkt.trang_thai = 'hoatDong'",
     )
     .bind(hd.ma_hop_dong_phong)
     .fetch_all(&state.db)
@@ -360,6 +439,7 @@ async fn send_invoice_email(state: &AppState, hd: &HoaDon) -> AppResult<()> {
 }
 
 /// Job tạo hóa đơn tự động cho tháng trước (thay `taoHoaDonJob` của Spring Batch).
+/// Gồm cả hợp đồng đã hết hạn trong tháng trước nhưng chưa thanh lý.
 pub async fn generate_invoices_for_previous_month(state: &AppState) -> AppResult<(usize, usize)> {
     let today = Local::now().date_naive();
     let (nam, thang) = if today.month() == 1 {
@@ -368,10 +448,10 @@ pub async fn generate_invoices_for_previous_month(state: &AppState) -> AppResult
         (today.year(), today.month() - 1)
     };
     let contracts =
-        crate::modules::hop_dong_phong::contracts_without_invoice(&state.db, thang as i32, nam).await?;
+        crate::modules::hop_dong_phong::contracts_without_invoice(&state.db, thang as i32, nam, None).await?;
     let (mut created, mut skipped) = (0, 0);
     for c in contracts {
-        match create_invoice(state, c.ma_hop_dong_phong, thang as i32, nam, true).await {
+        match create_invoice(state, c.ma_hop_dong_phong, thang as i32, nam).await {
             Ok(_) => created += 1,
             Err(e) => {
                 skipped += 1;
@@ -398,8 +478,12 @@ pub fn router() -> Router<AppState> {
         .route("/:id", get(get_by_id).delete(remove))
 }
 
-async fn get_all(State(s): State<AppState>) -> AppResult<Json<Value>> {
-    Ok(v2("success", query_invoices(&s.db, "ORDER BY hd.ma_hoa_don", &[]).await?))
+/// Hóa đơn (mọi trạng thái) của người đăng nhập.
+async fn get_all(State(s): State<AppState>, user: AuthUser) -> AppResult<Json<Value>> {
+    Ok(v2(
+        "success",
+        query_invoices(&s.db, "WHERE hdp.ma_quan_ly = ? ORDER BY hd.ma_hoa_don", &[user.id]).await?,
+    ))
 }
 
 async fn user_invoices(s: &AppState, headers: &HeaderMap) -> AppResult<Vec<HoaDon>> {
@@ -419,26 +503,26 @@ async fn get_active(State(s): State<AppState>, headers: HeaderMap) -> Response {
     }
 }
 
-async fn get_by_id(State(s): State<AppState>, Path(id): Path<i32>) -> AppResult<Json<Value>> {
+async fn get_by_id(State(s): State<AppState>, user: AuthUser, Path(id): Path<i32>) -> AppResult<Json<Value>> {
+    own_invoice(&s.db, user.id, id).await?;
     let hd = find_invoice(&s.db, id)
         .await?
-        .ok_or_else(|| AppError::internal(format!("Không tìm thấy hóa đơn với id: {id}")))?;
+        .ok_or_else(|| AppError::not_found(format!("Không tìm thấy hóa đơn với id: {id}")))?;
     Ok(v2("success", hd))
 }
 
-async fn get_active_by_id(State(s): State<AppState>, Path(id): Path<i32>) -> AppResult<Json<Value>> {
+async fn get_active_by_id(State(s): State<AppState>, user: AuthUser, Path(id): Path<i32>) -> AppResult<Json<Value>> {
+    own_invoice(&s.db, user.id, id).await?;
     let hd = query_invoices(&s.db, "WHERE hd.ma_hoa_don = ? AND hd.trang_thai <> 'DA_XOA'", &[id])
         .await?
         .into_iter()
         .next()
-        .ok_or_else(|| AppError::internal(format!("Không tìm thấy hóa đơn với id: {id}")))?;
+        .ok_or_else(|| AppError::not_found(format!("Không tìm thấy hóa đơn với id: {id}")))?;
     Ok(v2("success", hd))
 }
 
-async fn get_by_contract(State(s): State<AppState>, Path(id): Path<i32>) -> AppResult<Json<Value>> {
-    find_contract(&s.db, id)
-        .await?
-        .ok_or_else(|| AppError::internal(format!("không tìm thấy hợp đồng với mã{id}")))?;
+async fn get_by_contract(State(s): State<AppState>, user: AuthUser, Path(id): Path<i32>) -> AppResult<Json<Value>> {
+    own_contract(&s.db, user.id, id).await?;
     let list = query_invoices(&s.db, "WHERE hd.ma_hop_dong_phong = ? ORDER BY hd.ma_hoa_don", &[id]).await?;
     Ok(v2("success", list))
 }
@@ -452,14 +536,14 @@ pub struct DateQuery {
 }
 
 /// Lọc theo tháng/năm của `ngay_tao` (giống truy vấn `findByMonthAndYear` của Java).
-async fn get_by_date(State(s): State<AppState>, Query(q): Query<DateQuery>) -> AppResult<Json<Value>> {
+async fn get_by_date(State(s): State<AppState>, user: AuthUser, Query(q): Query<DateQuery>) -> AppResult<Json<Value>> {
     let (Some(thang), Some(nam)) = (q.thang, q.nam) else {
         return Err(AppError::bad_request("Thiếu tham số thang / nam"));
     };
     let list = query_invoices(
         &s.db,
-        "WHERE MONTH(hd.ngay_tao) = ? AND YEAR(hd.ngay_tao) = ? ORDER BY hd.ma_hoa_don",
-        &[thang, nam],
+        "WHERE MONTH(hd.ngay_tao) = ? AND YEAR(hd.ngay_tao) = ? AND hdp.ma_quan_ly = ? ORDER BY hd.ma_hoa_don",
+        &[thang, nam, user.id],
     )
     .await?;
     Ok(v2("success", list))
@@ -476,32 +560,57 @@ pub struct HoaDonRequest {
     thang: Option<i32>,
 }
 
-async fn create(State(s): State<AppState>, JsonBody(req): JsonBody<HoaDonRequest>) -> AppResult<Json<Value>> {
+async fn create(
+    State(s): State<AppState>,
+    user: AuthUser,
+    JsonBody(req): JsonBody<HoaDonRequest>,
+) -> AppResult<Json<Value>> {
     let (Some(contract_id), Some(thang), Some(nam)) = (req.ma_hop_dong_phong, req.thang, req.nam) else {
-        return Err(AppError::internal("maHopDongPhong, thang, nam là bắt buộc"));
+        return Err(AppError::bad_request("maHopDongPhong, thang, nam là bắt buộc"));
     };
-    let hd = create_invoice(&s, contract_id, thang, nam, false).await?;
+    own_contract(&s.db, user.id, contract_id).await?;
+    let hd = create_invoice(&s, contract_id, thang, nam).await?;
     Ok(v2("success", hd))
 }
 
-async fn remove(State(s): State<AppState>, Path(id): Path<i32>) -> AppResult<Json<Value>> {
-    let updated = sqlx::query(
-        "UPDATE hoa_don SET trang_thai = 'DA_XOA' WHERE ma_hoa_don = ? AND trang_thai <> 'DA_XOA'",
+/// Hủy hóa đơn. Không cho hủy khi còn phiếu thu hiệu lực (phải hủy phiếu thu trước),
+/// để tiền đã thu không bị "treo" trên hóa đơn đã hủy.
+async fn remove(State(s): State<AppState>, user: AuthUser, Path(id): Path<i32>) -> AppResult<Json<Value>> {
+    own_invoice(&s.db, user.id, id).await?;
+    let mut tx = s.db.begin().await?;
+    let status: Option<(Option<String>,)> =
+        sqlx::query_as("SELECT trang_thai FROM hoa_don WHERE ma_hoa_don = ? FOR UPDATE")
+            .bind(id)
+            .fetch_optional(&mut *tx)
+            .await?;
+    if !status.is_some_and(|(st,)| st.as_deref() != Some("DA_XOA")) {
+        return Err(AppError::not_found(format!("không tìm thấy hóa đơn với id: {id}")));
+    }
+    let receipts: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM phieu_thu WHERE ma_hoa_don = ? AND trang_thai = 'hoatDong'",
     )
     .bind(id)
-    .execute(&s.db)
-    .await?
-    .rows_affected();
-    if updated == 0 {
-        return Err(AppError::internal(format!("không tìm thấy hợp đồng phòng với id: {id}")));
+    .fetch_one(&mut *tx)
+    .await?;
+    if receipts > 0 {
+        return Err(AppError::conflict(format!(
+            "Hóa đơn {id} đã có {receipts} phiếu thu, hãy hủy phiếu thu trước khi hủy hóa đơn"
+        )));
     }
+    sqlx::query("UPDATE hoa_don SET trang_thai = 'DA_XOA', cap_nhat_lan_cuoi = ? WHERE ma_hoa_don = ?")
+        .bind(Local::now().date_naive())
+        .bind(id)
+        .execute(&mut *tx)
+        .await?;
+    tx.commit().await?;
     Ok(v2("success", Value::Null))
 }
 
-async fn print(State(s): State<AppState>, Path(id): Path<i32>) -> AppResult<Response> {
+async fn print(State(s): State<AppState>, user: AuthUser, Path(id): Path<i32>) -> AppResult<Response> {
+    own_invoice(&s.db, user.id, id).await?;
     let hd = find_invoice(&s.db, id)
         .await?
-        .ok_or_else(|| AppError::internal(format!("không tìm thấy hoá đơn với id: {id}")))?;
+        .ok_or_else(|| AppError::not_found(format!("không tìm thấy hoá đơn với id: {id}")))?;
     let dia_chi: Option<(Option<String>,)> = match hd.ma_phong {
         Some(rid) => sqlx::query_as("SELECT dia_chi FROM phong WHERE ma_phong = ?")
             .bind(rid)
@@ -544,4 +653,70 @@ async fn print(State(s): State<AppState>, Path(id): Path<i32>) -> AppResult<Resp
         bytes,
     )
         .into_response())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn d(y: i32, m: u32, day: u32) -> NaiveDate {
+        NaiveDate::from_ymd_opt(y, m, day).unwrap()
+    }
+
+    fn prices() -> DichVu {
+        DichVu {
+            ma_dich_vu: 1,
+            don_gia_dien: Some(Decimal::from(3_500)),
+            don_gia_nuoc: Some(Decimal::from(15_000)),
+            don_gia_rac: Some(Decimal::from(50_000)),
+            don_gia_wifi: Some(Decimal::from(100_000)),
+            don_gia_cap: Some(Decimal::from(150_000)),
+            don_gia_khac: Some(Decimal::ZERO),
+        }
+    }
+
+    #[test]
+    fn prorate_uses_exact_days() {
+        assert_eq!(prorate(Decimal::from(1_000_000), 17, 30), Decimal::from(566_667));
+        assert_eq!(prorate(Decimal::from(1_000_000), 30, 30), Decimal::from(1_000_000));
+        assert_eq!(prorate(Decimal::from(3_000_000), 1, 31), Decimal::from(96_774));
+        assert_eq!(prorate(Decimal::from(100), 1, 0), Decimal::ZERO);
+    }
+
+    #[test]
+    fn days_in_period_clips_to_month() {
+        // Hợp đồng bắt đầu 14/02/2024 (năm nhuận)
+        assert_eq!(days_in_period(d(2024, 2, 14), d(2025, 2, 13), 2, 2024), Some((16, 29)));
+        // Hợp đồng kết thúc 10/03
+        assert_eq!(days_in_period(d(2024, 1, 1), d(2024, 3, 10), 3, 2024), Some((10, 31)));
+        // Cả tháng
+        assert_eq!(days_in_period(d(2024, 1, 1), d(2024, 12, 31), 4, 2024), Some((30, 30)));
+        // Không giao nhau
+        assert_eq!(days_in_period(d(2024, 5, 1), d(2024, 12, 31), 4, 2024), None);
+    }
+
+    #[test]
+    fn invoice_only_charges_subscribed_services() {
+        let flags = ServiceFlags { rac: true, wifi: false, cap: false, khac: false };
+        let calc = compute_invoice(Decimal::from(2_000_000), 30, 30, &prices(), flags, 100, 5);
+        let names: Vec<&str> = calc.details.iter().map(|d| d.ten).collect();
+        assert_eq!(names, vec!["Tiền phòng", "Tiền nước", "Tiền điện", "Tiền rác"]);
+        // 2.000.000 + 5*15.000 + 100*3.500 + 50.000
+        assert_eq!(calc.tien_phong, Decimal::from(2_000_000));
+        assert_eq!(calc.tien_dich_vu, Decimal::from(75_000 + 350_000 + 50_000));
+        assert_eq!(calc.tong_tien, Decimal::from(2_475_000));
+    }
+
+    #[test]
+    fn invoice_prorates_room_and_fixed_services_not_meters() {
+        let flags = ServiceFlags { rac: true, wifi: true, cap: false, khac: false };
+        let calc = compute_invoice(Decimal::from(1_000_000), 17, 30, &prices(), flags, 10, 2);
+        assert_eq!(calc.tien_phong, Decimal::from(566_667));
+        let get = |n: &str| calc.details.iter().find(|d| d.ten == n).unwrap().thanh_tien;
+        assert_eq!(get("Tiền điện"), Decimal::from(35_000));
+        assert_eq!(get("Tiền nước"), Decimal::from(30_000));
+        assert_eq!(get("Tiền rác"), Decimal::from(28_333));
+        assert_eq!(get("Tiền wifi"), Decimal::from(56_667));
+        assert_eq!(calc.tong_tien, calc.tien_phong + calc.tien_dich_vu);
+    }
 }

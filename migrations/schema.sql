@@ -97,7 +97,10 @@ CREATE TABLE IF NOT EXISTS `hop_dong_phong` (
   `dv_wifi` boolean,
   `dv_cap` boolean,
   `dv_khac` boolean,
+  `ngay_thanh_ly` date DEFAULT NULL,
   PRIMARY KEY (`ma_hop_dong_phong`),
+  CONSTRAINT `CK_hdp_ngay` CHECK (`ngay_ket_thuc` IS NULL OR `ngay_bat_dau` IS NULL OR `ngay_ket_thuc` >= `ngay_bat_dau`),
+  CONSTRAINT `CK_hdp_tien` CHECK ((`tien_phong` IS NULL OR `tien_phong` >= 0) AND (`tien_coc` IS NULL OR `tien_coc` >= 0)),
   KEY `FK_hop_dong_phong_phong` (`ma_phong`),
   KEY `FK_hop_dong_phong_quan_ly` (`ma_quan_ly`),
   CONSTRAINT `FK_hop_dong_phong_quan_ly` FOREIGN KEY (`ma_quan_ly`) REFERENCES `tai_khoan` (`ma_tai_khoan`),
@@ -136,6 +139,8 @@ CREATE TABLE IF NOT EXISTS `su_dung_dich_vu` (
   `phong_ma_phong` int DEFAULT NULL,
   `ma_quan_ly` int DEFAULT NULL,
   PRIMARY KEY (`id`),
+  CONSTRAINT `CK_sddv_dien` CHECK (`chi_so_dien_moi` IS NULL OR `chi_so_dien_cu` IS NULL OR `chi_so_dien_moi` >= `chi_so_dien_cu`),
+  CONSTRAINT `CK_sddv_nuoc` CHECK (`chi_so_nuoc_moi` IS NULL OR `chi_so_nuoc_cu` IS NULL OR `chi_so_nuoc_moi` >= `chi_so_nuoc_cu`),
   KEY `FK_su_dung_dich_vu_phong` (`phong_ma_phong`),
   CONSTRAINT `FK_su_dung_dich_vu_phong` FOREIGN KEY (`phong_ma_phong`) REFERENCES `phong` (`ma_phong`),
   CONSTRAINT `FK_su_dung_dich_vu_quan_ly` FOREIGN KEY (`ma_quan_ly`) REFERENCES `tai_khoan` (`ma_tai_khoan`)
@@ -154,7 +159,11 @@ CREATE TABLE IF NOT EXISTS `hoa_don` (
   `tong_tien` decimal(38,2) DEFAULT NULL,
   `trang_thai` enum('CON_NO','DA_THANH_TOAN','DA_XOA') DEFAULT NULL,
   `ma_hop_dong_phong` int NOT NULL,
+  -- 1 với hóa đơn chưa hủy, NULL với hóa đơn đã hủy: mỗi hợp đồng chỉ có 1 hóa đơn hiệu lực / tháng
+  `active_key` tinyint GENERATED ALWAYS AS (IF(`trang_thai` = 'DA_XOA', NULL, 1)) STORED,
   PRIMARY KEY (`ma_hoa_don`),
+  UNIQUE KEY `UK_hoa_don_hop_dong_thang` (`ma_hop_dong_phong`, `thang`, `nam`, `active_key`),
+  CONSTRAINT `CK_hoa_don_con_no` CHECK (`tien_con_no` IS NULL OR (`tien_con_no` >= 0 AND (`tong_tien` IS NULL OR `tien_con_no` <= `tong_tien`))),
   KEY `FK_hoa_don_hop_dong` (`ma_hop_dong_phong`),
   CONSTRAINT `FK_hoa_don_hop_dong` FOREIGN KEY (`ma_hop_dong_phong`) REFERENCES `hop_dong_phong` (`ma_hop_dong_phong`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
@@ -185,6 +194,7 @@ CREATE TABLE IF NOT EXISTS `phieu_thu` (
   `cap_nhat_lan_cuoi` date DEFAULT NULL,
   `trang_thai` enum('hoatDong','daXoa') DEFAULT 'hoatDong',
   PRIMARY KEY (`ma_phieu_thu`),
+  CONSTRAINT `CK_phieu_thu_so_tien` CHECK (`so_tien_thu` IS NULL OR `so_tien_thu` > 0),
   KEY `FK_phieu_thu_hoa_don` (`ma_hoa_don`),
   KEY `FK_phieu_thu_khach_thue` (`ma_khach`),
   CONSTRAINT `FK_phieu_thu_hoa_don` FOREIGN KEY (`ma_hoa_don`) REFERENCES `hoa_don` (`ma_hoa_don`),

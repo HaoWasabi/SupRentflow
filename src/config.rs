@@ -4,9 +4,24 @@
 
 use std::env;
 
-/// Secret mặc định giống bản Java để token cũ vẫn dùng được khi chuyển đổi.
-/// Nên đặt `JWT_SECRET` riêng khi chạy thật.
-const DEFAULT_JWT_SECRET: &str = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
+/// Độ dài tối thiểu của `JWT_SECRET` (HS256 cần khóa >= 256 bit).
+const MIN_JWT_SECRET_LEN: usize = 32;
+
+/// Secret công khai của bản Java cũ; từ chối dùng vì ai cũng ký được token.
+const LEGACY_PUBLIC_SECRET: &str = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
+
+fn jwt_secret_from_env() -> Result<String, String> {
+    let secret = var("JWT_SECRET").ok_or_else(|| {
+        "Thiếu JWT_SECRET. Tạo chuỗi ngẫu nhiên, vd: `openssl rand -base64 48`".to_string()
+    })?;
+    if secret.len() < MIN_JWT_SECRET_LEN {
+        return Err(format!("JWT_SECRET phải dài ít nhất {MIN_JWT_SECRET_LEN} ký tự"));
+    }
+    if secret == LEGACY_PUBLIC_SECRET {
+        return Err("JWT_SECRET đang dùng giá trị mặc định công khai, hãy đổi sang chuỗi ngẫu nhiên".into());
+    }
+    Ok(secret)
+}
 
 #[derive(Clone, Debug)]
 pub struct MailConfig {
@@ -163,7 +178,7 @@ impl Config {
             db_max_connections: var("DB_MAX_CONNECTIONS")
                 .and_then(|p| p.parse().ok())
                 .unwrap_or(5),
-            jwt_secret: var("JWT_SECRET").unwrap_or_else(|| DEFAULT_JWT_SECRET.into()),
+            jwt_secret: jwt_secret_from_env()?,
             frontend_url,
             cors_origins,
             mail,

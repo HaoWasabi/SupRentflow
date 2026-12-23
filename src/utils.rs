@@ -102,3 +102,47 @@ pub fn contract_active_in_month(
         _ => false,
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rust_decimal::Decimal;
+    use std::str::FromStr;
+
+    fn d(y: i32, m: u32, day: u32) -> NaiveDate {
+        NaiveDate::from_ymd_opt(y, m, day).unwrap()
+    }
+
+    #[test]
+    fn days_in_month_handles_leap_and_december() {
+        assert_eq!(days_in_month(2024, 2), 29);
+        assert_eq!(days_in_month(2023, 2), 28);
+        assert_eq!(days_in_month(2023, 12), 31);
+        assert_eq!(days_in_month(2023, 4), 30);
+    }
+
+    #[test]
+    fn fmt_money_groups_thousands() {
+        assert_eq!(fmt_money(0), "0");
+        assert_eq!(fmt_money(999), "999");
+        assert_eq!(fmt_money(1_500_000), "1.500.000");
+        assert_eq!(fmt_money(-1_000), "-1.000");
+    }
+
+    #[test]
+    fn decimal_to_i64_rounds_half_up() {
+        assert_eq!(decimal_to_i64(Some(Decimal::from_str("2.5").unwrap())), 3);
+        assert_eq!(decimal_to_i64(Some(Decimal::from_str("2.49").unwrap())), 2);
+        assert_eq!(decimal_to_i64(None), 0);
+    }
+
+    #[test]
+    fn contract_active_in_month_boundaries() {
+        let (s, e) = (Some(d(2025, 1, 15)), Some(d(2025, 3, 10)));
+        assert!(!contract_active_in_month(s, e, 12, 2024));
+        assert!(contract_active_in_month(s, e, 1, 2025));
+        assert!(contract_active_in_month(s, e, 3, 2025));
+        assert!(!contract_active_in_month(s, e, 4, 2025));
+        assert!(!contract_active_in_month(None, e, 2, 2025));
+    }
+}

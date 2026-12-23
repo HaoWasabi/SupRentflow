@@ -35,6 +35,14 @@ impl AppError {
         AppError::Message(StatusCode::NOT_FOUND, msg.into())
     }
 
+    pub fn conflict(msg: impl Into<String>) -> Self {
+        AppError::Message(StatusCode::CONFLICT, msg.into())
+    }
+
+    pub fn unauthorized(msg: impl Into<String>) -> Self {
+        AppError::Message(StatusCode::UNAUTHORIZED, msg.into())
+    }
+
     pub fn json(status: StatusCode, body: Value) -> Self {
         AppError::Json(status, body)
     }
@@ -60,6 +68,10 @@ impl std::fmt::Display for AppError {
 
 impl From<sqlx::Error> for AppError {
     fn from(e: sqlx::Error) -> Self {
+        if e.as_database_error().is_some_and(|d| d.is_unique_violation()) {
+            tracing::warn!("Vi phạm ràng buộc duy nhất: {e}");
+            return AppError::conflict("Dữ liệu bị trùng (vi phạm ràng buộc duy nhất)");
+        }
         tracing::error!("Lỗi cơ sở dữ liệu: {e}");
         AppError::internal(format!("Lỗi cơ sở dữ liệu: {e}"))
     }

@@ -88,6 +88,17 @@ pub async fn find_by_email(db: &MySqlPool, email: &str) -> AppResult<Option<TaiK
         .await?)
 }
 
+/// Tài khoản theo email, chỉ khi đang hoạt động (dùng cho xác thực).
+pub async fn find_active_by_email(db: &MySqlPool, email: &str) -> AppResult<Option<TaiKhoan>> {
+    let sql = format!(
+        "SELECT {TAI_KHOAN_COLS} FROM tai_khoan WHERE email = ? AND trang_thai = 'hoatDong' LIMIT 1"
+    );
+    Ok(sqlx::query_as::<_, TaiKhoan>(&sql)
+        .bind(email)
+        .fetch_optional(db)
+        .await?)
+}
+
 pub async fn find_by_id(db: &MySqlPool, id: i32) -> AppResult<Option<TaiKhoan>> {
     let sql = format!("SELECT {TAI_KHOAN_COLS} FROM tai_khoan WHERE ma_tai_khoan = ?");
     Ok(sqlx::query_as::<_, TaiKhoan>(&sql)
@@ -285,9 +296,9 @@ async fn login(State(state): State<AppState>, JsonBody(req): JsonBody<LoginReque
 }
 
 async fn authenticate(state: &AppState, email: &str, password: Option<String>) -> AppResult<LoginResponse> {
-    let tk = find_by_email(&state.db, email)
+    let tk = find_active_by_email(&state.db, email)
         .await?
-        .ok_or_else(|| AppError::bad_request("Email not found"))?;
+        .ok_or_else(|| AppError::bad_request("Email not found or account disabled"))?;
     let ok = match (tk.mat_khau.clone(), password) {
         (Some(hash), Some(pw)) => verify_password(pw, hash).await,
         _ => false,
@@ -367,8 +378,16 @@ async fn refresh(State(state): State<AppState>, headers: HeaderMap) -> Response 
         .unwrap_or_default();
     let token = raw.strip_prefix("Bearer ").unwrap_or(raw).trim();
 
-    let new_token = validate_refresh_token(&state.config.jwt_secret, token)
-        .and_then(|email| generate_access_token(&state.config.jwt_secret, &email).ok());
+    // Không cấp token mới cho tài khoản đã bị xóa
+    let email = match validate_refresh_token(&state.config.jwt_secret, token) {
+        Some(email) => match find_active_by_email(&state.db, &email).await {
+            Ok(Some(_)) => Some(email),
+            _ => None,
+        },
+        None => None,
+    };
+    let new_token =
+        email.and_then(|email| generate_access_token(&state.config.jwt_secret, &email).ok());
 
     match new_token {
         Some(access_token) => Json(json!({
@@ -421,7 +440,7 @@ async fn user_info(State(state): State<AppState>, headers: HeaderMap) -> Respons
         return reply(401, "Token is invalid or expired");
     };
 
-    match find_by_email(&state.db, &email).await {
+    match find_active_by_email(&state.db, &email).await {
         Ok(Some(tk)) => {
             api(200, "User information retrieved successfully", TaiKhoanDto::from(&tk)).into_response()
         }
@@ -558,11 +577,21 @@ async fn do_reset_password(state: &AppState, req: ResetPasswordRequest) -> AppRe
 // ---------------------------------------------------------------------------
 async fn update_user_information(
     State(state): State<AppState>,
+    headers: HeaderMap,
     JsonBody(req): JsonBody<UpdateUserRequest>,
 ) -> Response {
-    match do_update_user(&state, req).await {
-        Ok(true) => reply(200, "Updated information successfully"),
-        Ok(false) => reply(404, "Your account is not exist"),
+    // Chỉ được sửa tài khoản của chính mình (xác định qua token, không tin `maTaiKhoan` trong body)
+    let Ok(me) = current_user(&state, &headers).await else {
+        return reply(401, "Unauthorized - JWT token required");
+    };
+    if req.ma_tai_khoan.is_some_and(|id| id != me.ma_tai_khoan) {
+        return reply(403, "You can only update your own account");
+    }
+    match do_update_user(&state, me, req).await {
+        Ok(()) => reply(200, "Updated information successfully"),
+        Err(AppError::Message(status, msg)) if status != StatusCode::INTERNAL_SERVER_ERROR => {
+            reply(status.as_u16(), &msg)
+        }
         Err(e) => {
             tracing::error!("update-user-information lỗi: {e}");
             reply(500, "Internal server error")
@@ -570,17 +599,13 @@ async fn update_user_information(
     }
 }
 
-/// `Ok(false)` khi tài khoản không tồn tại.
-async fn do_update_user(state: &AppState, req: UpdateUserRequest) -> AppResult<bool> {
-    let Some(tk) = find_by_id(&state.db, req.ma_tai_khoan.unwrap_or(0)).await? else {
-        return Ok(false);
-    };
+async fn do_update_user(state: &AppState, tk: TaiKhoan, req: UpdateUserRequest) -> AppResult<()> {
 
     // Giống `Date.valueOf(ngaySinh)`: bắt buộc định dạng yyyy-MM-dd
     let ngay_sinh_raw = req.ngay_sinh.unwrap_or_default();
     let head: String = ngay_sinh_raw.trim().chars().take(10).collect();
     let ngay_sinh = NaiveDate::parse_from_str(&head, "%Y-%m-%d")
-        .map_err(|_| AppError::internal("Ngày sinh không hợp lệ"))?
+        .map_err(|_| AppError::bad_request("Ngày sinh không hợp lệ"))?
         .and_hms_opt(0, 0, 0);
     let email = empty_to_none(req.email).unwrap_or(tk.email);
 
@@ -597,7 +622,7 @@ async fn do_update_user(state: &AppState, req: UpdateUserRequest) -> AppResult<b
     .bind(tk.ma_tai_khoan)
     .execute(&state.db)
     .await?;
-    Ok(true)
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -605,18 +630,26 @@ async fn do_update_user(state: &AppState, req: UpdateUserRequest) -> AppResult<b
 // ---------------------------------------------------------------------------
 enum ChangePwOutcome {
     Done,
-    NotFound,
     SamePassword,
 }
 
 async fn change_password(
     State(state): State<AppState>,
+    headers: HeaderMap,
     JsonBody(req): JsonBody<ChangePasswordRequest>,
 ) -> Response {
-    match do_change_password(&state, req).await {
+    let Ok(me) = current_user(&state, &headers).await else {
+        return reply(401, "Unauthorized - JWT token required");
+    };
+    if req.ma_tai_khoan.is_some_and(|id| id != me.ma_tai_khoan) {
+        return reply(403, "You can only change your own password");
+    }
+    match do_change_password(&state, me, req).await {
         Ok(ChangePwOutcome::Done) => reply(200, "Updated password successfully"),
-        Ok(ChangePwOutcome::NotFound) => reply(404, "Your account is not exist"),
         Ok(ChangePwOutcome::SamePassword) => reply(409, "New password must be different from old password"),
+        Err(AppError::Message(status, msg)) if status != StatusCode::INTERNAL_SERVER_ERROR => {
+            reply(status.as_u16(), &msg)
+        }
         Err(e) => {
             tracing::error!("change-password lỗi: {e}");
             reply(500, "Internal server error")
@@ -624,12 +657,9 @@ async fn change_password(
     }
 }
 
-async fn do_change_password(state: &AppState, req: ChangePasswordRequest) -> AppResult<ChangePwOutcome> {
-    let Some(tk) = find_by_id(&state.db, req.ma_tai_khoan.unwrap_or(0)).await? else {
-        return Ok(ChangePwOutcome::NotFound);
-    };
+async fn do_change_password(state: &AppState, tk: TaiKhoan, req: ChangePasswordRequest) -> AppResult<ChangePwOutcome> {
     let new_password = empty_to_none(req.mat_khau_moi)
-        .ok_or_else(|| AppError::internal("Mật khẩu mới không được để trống"))?;
+        .ok_or_else(|| AppError::bad_request("Mật khẩu mới không được để trống"))?;
     if let Some(old_hash) = tk.mat_khau.clone() {
         if verify_password(new_password.clone(), old_hash).await {
             return Ok(ChangePwOutcome::SamePassword);
