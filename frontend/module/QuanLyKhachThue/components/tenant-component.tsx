@@ -21,6 +21,14 @@ interface TenantComponentProps {
     onDelete?: () => void;
 }
 
+/** Lấy chữ cái đầu của tên đệm cuối và tên (VD: "Trịnh Văn Khoa" -> "VK"). */
+function getInitials(name?: string) {
+    const parts = (name ?? '').trim().split(/\s+/).filter(Boolean);
+    if (parts.length === 0) return '?';
+    if (parts.length === 1) return parts[0].charAt(0).toUpperCase();
+    return (parts[parts.length - 2].charAt(0) + parts[parts.length - 1].charAt(0)).toUpperCase();
+}
+
 export default function TenantComponent({ tenant, onUpdate, onDelete }: TenantComponentProps) {
 
     const { language } = useLanguageStore();
@@ -61,13 +69,13 @@ export default function TenantComponent({ tenant, onUpdate, onDelete }: TenantCo
         const statusConfig = {
             'hoatDong': {
                 variant: 'default' as const,
-                className: 'bg-gradient-to-r from-emerald-500 to-green-500 text-white border-0 px-3 py-1 text-xs font-semibold shadow-lg shadow-green-200',
+                className: 'bg-gradient-to-r from-emerald-500 to-green-500 text-white border-0 px-2.5 py-1 text-xs font-semibold whitespace-nowrap shadow-sm',
                 text: language === 'vi' ? 'Đang hoạt động' : 'Active',
                 icon: <div className="w-2 h-2 rounded-full bg-white/80 mr-1"></div>
             },
             'daXoa': {
                 variant: 'destructive' as const,
-                className: 'bg-gradient-to-r from-red-500 to-rose-500 text-white border-0 px-3 py-1 text-xs font-semibold shadow-lg shadow-red-200',
+                className: 'bg-gradient-to-r from-red-500 to-rose-500 text-white border-0 px-2.5 py-1 text-xs font-semibold whitespace-nowrap shadow-sm',
                 text: language === 'vi' ? 'Đã xóa' : 'Deleted',
                 icon: <div className="w-2 h-2 rounded-full bg-white/60 mr-1"></div>
             }
@@ -240,92 +248,88 @@ export default function TenantComponent({ tenant, onUpdate, onDelete }: TenantCo
 
     return (
         <>
-            <Card className="w-full hover:shadow-2xl transition-all duration-300 border-0 rounded-2xl bg-gradient-to-br from-white via-slate-50 to-blue-50/30 backdrop-blur-sm">
-                <CardHeader className="pb-4">
-                    <div className="flex items-start justify-between">
-                        <div className="flex flex-col space-y-2">
-                            <div className="flex items-center gap-3">
-                                <div className="p-2 bg-gradient-to-br from-blue-500 to-indigo-600 rounded-xl shadow-lg">
-                                    <User className="h-5 w-5 text-white" />
-                                </div>
-                                <h3 className="text-xl font-bold text-gray-900 tracking-tight">
-                                    {tenant.hoTen}
-                                </h3>
-                            </div>
+            <Card className="flex h-full w-full min-w-0 flex-col border-0 rounded-2xl bg-gradient-to-br from-white via-slate-50 to-blue-50/30 transition-shadow duration-300 hover:shadow-xl">
+                <CardHeader className="pb-3">
+                    <div className="flex items-start gap-3">
+                        <div
+                            className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-blue-500 to-indigo-600 text-sm font-bold text-white shadow-md"
+                            aria-hidden="true"
+                        >
+                            {getInitials(tenant.hoTen)}
                         </div>
-                        
-                        <div className="flex items-center gap-3">
+                        <div className="min-w-0 flex-1">
+                            <h3 className="line-clamp-2 break-words text-lg font-bold leading-tight text-gray-900" title={tenant.hoTen}>
+                                {tenant.hoTen}
+                            </h3>
+                            <p className="mt-0.5 text-xs text-gray-600">
+                                {language === 'vi' ? 'Mã khách' : 'Tenant ID'}: #{tenant.maKhach}
+                            </p>
+                        </div>
+                        <div className="shrink-0">
                             {getStatusBadge()}
                         </div>
                     </div>
                 </CardHeader>
-                
-                <CardContent className="space-y-4 pt-0">
-                    {/* Summary Information - Keep only essential info in card */}
-                    <div className="bg-white rounded-xl p-4 border border-blue-100 shadow-sm">
-                        <div className="flex items-center gap-2 mb-3">
-                            <div className="w-2 h-2 rounded-full bg-gradient-to-r from-blue-500 to-indigo-500"></div>
-                            <h4 className="font-bold text-sm text-gray-900">
-                                {language === 'vi' ? 'Thông tin tóm tắt' : 'Summary Information'}
-                            </h4>
+
+                <CardContent className="flex flex-1 flex-col gap-4 pt-0">
+                    {/* Thông tin chính: mỗi dòng một trường để số dài không bị cắt */}
+                    <dl className="space-y-2 rounded-xl border border-blue-100 bg-white p-3 text-sm shadow-sm">
+                        <div className="flex items-center gap-3">
+                            <dt className="flex w-24 shrink-0 items-center gap-2 text-gray-600">
+                                <CreditCard className="h-4 w-4 text-blue-600" aria-hidden="true" />
+                                CCCD
+                            </dt>
+                            <dd className="min-w-0 truncate font-semibold tabular-nums text-gray-900">
+                                {tenant.maCanCuoc || '—'}
+                            </dd>
                         </div>
-                        <div className="grid grid-cols-2 gap-3">
-                            {tenant.maCanCuoc && (
-                                <div className="bg-gradient-to-br from-blue-50 to-indigo-50 rounded-lg p-3 border border-blue-100">
-                                    <div className="flex items-center gap-2 text-xs">
-                                        <CreditCard className="h-3 w-3 text-blue-600" />
-                                        <span className="text-blue-600 font-medium">
-                                            {language === 'vi' ? 'CCCD:' : 'ID:'}
-                                        </span>
-                                        <span className="text-blue-800 font-semibold">
-                                            {tenant.maCanCuoc}
-                                        </span>
-                                    </div>
-                                </div>
-                            )}
-                            
-                            {tenant.dienThoai && (
-                                <div className="bg-gradient-to-br from-purple-50 to-pink-50 rounded-lg p-3 border border-purple-100">
-                                    <div className="flex items-center gap-2 text-xs">
-                                        <Phone className="h-3 w-3 text-purple-600" />
-                                        <span className="text-purple-600 font-medium">
-                                            {language === 'vi' ? 'SĐT:' : 'Phone:'}
-                                        </span>
-                                        <span className="text-purple-800 font-semibold">
-                                            {tenant.dienThoai}
-                                        </span>
-                                    </div>
-                                </div>
-                            )}
-                        
+                        <div className="flex items-center gap-3">
+                            <dt className="flex w-24 shrink-0 items-center gap-2 text-gray-600">
+                                <Phone className="h-4 w-4 text-purple-600" aria-hidden="true" />
+                                {language === 'vi' ? 'Điện thoại' : 'Phone'}
+                            </dt>
+                            <dd className="min-w-0 truncate font-semibold tabular-nums">
+                                {tenant.dienThoai
+                                    ? <a href={`tel:${tenant.dienThoai}`} className="text-gray-900 hover:text-blue-700 hover:underline">{tenant.dienThoai}</a>
+                                    : <span className="text-gray-900">—</span>}
+                            </dd>
                         </div>
-                    </div>
+                        <div className="flex items-start gap-3">
+                            <dt className="flex w-24 shrink-0 items-center gap-2 text-gray-600">
+                                <MapPin className="h-4 w-4 text-emerald-600" aria-hidden="true" />
+                                {language === 'vi' ? 'Địa chỉ' : 'Address'}
+                            </dt>
+                            <dd className="min-w-0 line-clamp-2 break-words text-gray-900" title={tenant.thuongTru}>
+                                {tenant.thuongTru || '—'}
+                            </dd>
+                        </div>
+                    </dl>
 
                     {/* Action Buttons */}
-                    <div className="bg-gradient-to-r from-slate-50 to-gray-50 rounded-xl p-4 border border-gray-100">
-                        <div className="flex items-center justify-between gap-3">
-                            <div className="flex items-center gap-2">
-                                <div className="w-2 h-2 rounded-full bg-gradient-to-r from-gray-500 to-slate-500"></div>
-                                <span className="text-sm font-semibold text-gray-700 uppercase tracking-wider">{language === 'vi' ? 'Hành động' : 'Actions'}</span>
-                            </div>
-                            
-                            <div className="flex items-center gap-2">
+                    <div className="mt-auto">
+                        <div className="flex items-center gap-2">
+                            <div className="flex w-full items-center gap-2">
                                 {/* See Tenant Button */}
                                 <Button 
                                     variant="outline" 
                                     size="sm"
                                     onClick={() => setSeeDialogOpen(true)}
-                                    className="rounded-lg border-2 border-emerald-200 hover:border-emerald-300 hover:bg-emerald-50 text-emerald-700 font-medium transition-all duration-200"
+                                    className="flex-1 min-w-0 rounded-lg border-2 border-emerald-200 hover:border-emerald-300 hover:bg-emerald-50 text-emerald-700 font-medium transition-all duration-200"
                                 >
-                                    <Eye className="h-4 w-4 mr-2" />
+                                    <Eye className="h-4 w-4" aria-hidden="true" />
                                     {language === 'vi' ? 'Xem chi tiết' : 'See Details'}
                                 </Button>
 
                                 {/* Actions Dropdown */}
                                 <DropdownMenu>
                                     <DropdownMenuTrigger asChild>
-                                        <Button variant="outline" size="sm" className="rounded-lg border-2 border-gray-200 hover:border-gray-300 hover:bg-gray-50 text-gray-700">
-                                            <MoreHorizontal className="h-4 w-4" />
+                                        <Button
+                                            variant="outline"
+                                            size="sm"
+                                            aria-label={language === 'vi' ? 'Thao tác khác' : 'More actions'}
+                                            className="shrink-0 rounded-lg border-2 border-gray-200 hover:border-gray-300 hover:bg-gray-50 text-gray-700"
+                                        >
+                                            <MoreHorizontal className="h-4 w-4" aria-hidden="true" />
                                         </Button>
                                     </DropdownMenuTrigger>
                                     <DropdownMenuContent align="end" className="w-56">
