@@ -1,5 +1,7 @@
 //! Mỗi module tương ứng một module Maven của bản Java.
 
+pub mod ai_gia; // Gợi ý giá bằng AI
+pub mod ai_thi_truong; // Ước lượng giá thị trường (Random Forest)
 pub mod chatbot; // ChatbotAI
 pub mod dich_vu; // QuanLyDichVuPhong
 pub mod doc_dong_ho; // QuanLyHopDongDichVu (đọc đồng hồ bằng Gemini)

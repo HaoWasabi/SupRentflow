@@ -6,13 +6,14 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useLanguageStore } from "@/zustand/language-tranlator";
 import RoomServiceCard from "./room-service-card";
 import UtilityUsageLayout from "./utility-usage-layout";
+import AiPricingLayout from "./ai-pricing-layout";
 import { useEffect, useState } from "react";
 import { getDichVuApi } from "../api/api-quan-ly-dich-vu-phong";
 import { DichVuResponse } from "../types/dich-vu-types";
 import { Toast, ToastContainer } from "@/components/toast";
 import { useToast } from "@/hook/useToast";
 import { useAuthGuard } from "@/hook/useAuthGuard";
-import { Settings, BarChart3, Building2, Zap } from "lucide-react";
+import { Settings, BarChart3, Building2, Zap, Sparkles } from "lucide-react";
 
 export default function RoomServiceManagementLayout() {
     // Authentication guard
@@ -96,7 +97,7 @@ export default function RoomServiceManagementLayout() {
 
             {/* Tabs */}
             <Tabs value={activeTab} onValueChange={setActiveTab} className="w-full">
-                <TabsList className="grid w-full grid-cols-2 bg-white rounded-2xl border border-gray-200 shadow-sm">
+                <TabsList className="grid w-full grid-cols-3 bg-white rounded-2xl border border-gray-200 shadow-sm">
                     <TabsTrigger 
                         value="pricing" 
                         className="flex items-center gap-2 rounded-xl data-[state=active]:bg-gradient-to-r data-[state=active]:from-blue-500 data-[state=active]:to-indigo-600 data-[state=active]:text-white font-semibold transition-all duration-200"
@@ -110,6 +111,13 @@ export default function RoomServiceManagementLayout() {
                     >
                         <Zap className="h-4 w-4" />
                         {language === 'vi' ? 'Chỉ số điện nước' : 'Utility Readings'}
+                    </TabsTrigger>
+                    <TabsTrigger 
+                        value="ai" 
+                        className="flex items-center gap-2 rounded-xl data-[state=active]:bg-gradient-to-r data-[state=active]:from-blue-500 data-[state=active]:to-indigo-600 data-[state=active]:text-white font-semibold transition-all duration-200"
+                    >
+                        <Sparkles className="h-4 w-4" />
+                        {language === 'vi' ? 'AI dự báo giá' : 'AI Price Forecast'}
                     </TabsTrigger>
                 </TabsList>
 
@@ -126,6 +134,9 @@ export default function RoomServiceManagementLayout() {
 
                 <TabsContent value="usage" className="mt-8">
                     <UtilityUsageLayout />
+                </TabsContent>
+                <TabsContent value="ai" className="mt-8">
+                    <AiPricingLayout />
                 </TabsContent>
             </Tabs>
 

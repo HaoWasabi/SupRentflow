@@ -67,6 +67,7 @@ fn build_router(state: AppState) -> Router {
     let protected = Router::new()
         .nest("/api/rooms", phong::router())
         .nest("/api/service", dich_vu::router())
+        .nest("/api/ai-pricing", ai_gia::router())
         .nest("/api/tenants", khach_thue::router())
         .nest("/api/hop-dong-phong", hop_dong_phong::router())
         .nest("/api/hop-dong-khach-thue", hop_dong_khach_thue::router())
