@@ -1,0 +1,84 @@
+# V2: thay đổi và hướng dẫn database
+
+## Nội dung đã thực hiện
+
+- `database.sql` là script duy nhất để dựng mới CSDL MySQL, gồm 15 bảng theo schema Rust và dữ liệu demo.
+- Danh mục dịch vụ được tách theo chủ trọ; dịch vụ hợp đồng lưu trong `hop_dong_dich_vu`, chỉ số/số lượng lưu trong `su_dung_dich_vu_chi_tiet`.
+- Backend Rust không còn đọc/ghi các cột dịch vụ và chỉ số cũ.
+- Trang đăng nhập đặt nút chính trước nút Google, giữ logo Google nhiều màu và đồng nhất placeholder email.
+- Chatbot báo lỗi cấu hình OpenAI rõ ràng. Muốn chatbot trả lời cần cấu hình `OPENAI_API_KEY` hợp lệ ở backend.
+
+## Yêu cầu và cảnh báo
+
+- MySQL 8.0.16 trở lên để hỗ trợ các `CHECK`.
+- **Script sẽ xóa và tạo lại 15 bảng nghiệp vụ** trong CSDL đang chọn. Mọi dữ liệu cũ trong các bảng đó sẽ mất.
+- Chỉ dùng để dựng CSDL mới hoặc môi trường thử nghiệm. Không chạy trên CSDL production đang có dữ liệu.
+- Script có `CREATE DATABASE IF NOT EXISTS so_tro_online` nhưng không có `USE`; các bảng được tạo trong CSDL đã chọn trên dòng lệnh. Vì vậy cần tạo CSDL trước khi truyền tên đó cho MySQL client.
+
+## Sao lưu và chạy script
+
+Sao lưu CSDL hiện có trước khi thử:
+
+```powershell
+mysqldump -u root -p so_tro_online > backup.sql
+```
+
+Tạo CSDL (nếu chưa có):
+
+```powershell
+mysql -u root -p -e "CREATE DATABASE IF NOT EXISTS so_tro_online CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci;"
+```
+
+Chạy từ thư mục gốc repository:
+
+```powershell
+mysql -u root -p so_tro_online < migrations/database.sql
+```
+
+Có thể chạy lại script: nó sẽ xóa các bảng trong danh sách rồi nạp lại dữ liệu mẫu.
+
+Các số dòng mẫu chính cần thấy sau khi chạy:
+
+| Bảng | Số dòng |
+|---|---:|
+| `tai_khoan` | 3 |
+| `phong` | 10 |
+| `dich_vu` | 12 |
+| `hop_dong_dich_vu` | 25 |
+| `su_dung_dich_vu` | 15 |
+| `su_dung_dich_vu_chi_tiet` | 30 |
+| `chi_tiet_hoa_don` | 68 |
+
+## Tài khoản demo
+
+Ba tài khoản demo dùng chung mật khẩu `Demo@123456`:
+
+- `chutro.demo@sotro.vn`
+- `chutro2.demo@sotro.vn`
+- `taikhoan.daxoa@sotro.vn` (đã xóa, đăng nhập phải bị từ chối)
+
+Các kịch bản kiểm thử dữ liệu mẫu gồm hóa đơn trả một phần/còn nợ, phiếu thu đã hủy, hợp đồng có nhiều khách, chỉ số chưa lập hóa đơn, thanh lý và cấn trừ tiền cọc, phòng bảo trì/trống, và kiểm tra phân quyền giữa hai chủ trọ.
+
+## Chạy ứng dụng
+
+1. Sao chép `.env.example` thành `.env`, điền `DATABASE_URL` trỏ tới `so_tro_online` và tạo `JWT_SECRET` riêng.
+2. Nếu cần chatbot, đặt `OPENAI_API_KEY` hợp lệ trong `.env`; không ghi khóa thật vào `.env.example` hoặc Git. Khởi động lại backend sau khi đổi cấu hình.
+3. Từ thư mục gốc, chạy backend:
+
+   ```powershell
+   cargo run
+   ```
+
+4. Trong cửa sổ terminal khác:
+
+   ```powershell
+   Set-Location frontend
+   npm install
+   npm run dev
+   ```
+
+5. Mở `http://localhost:3000`. Backend mặc định chạy tại `http://localhost:8080`.
+
+Kiểm tra backend bằng `cargo test`; kiểm tra kiểu TypeScript frontend bằng `npx tsc --noEmit` trong thư mục `frontend`.
+
+> Với CSDL hiện có, không chạy `database.sql` để nâng cấp. Hãy tạo backup và chuẩn bị migration riêng trước khi triển khai.

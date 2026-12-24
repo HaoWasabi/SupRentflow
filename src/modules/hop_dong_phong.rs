@@ -58,10 +58,6 @@ pub struct HopDongPhong {
     pub ten_phong: Option<String>,
     pub tien_phong: Option<Decimal>,
     pub tien_coc: Option<Decimal>,
-    pub dv_rac: Option<bool>,
-    pub dv_wifi: Option<bool>,
-    pub dv_cap: Option<bool>,
-    pub dv_khac: Option<bool>,
     pub ngay_bat_dau: Option<NaiveDate>,
     pub ngay_ket_thuc: Option<NaiveDate>,
     pub ngay_tao: Option<NaiveDate>,
@@ -70,27 +66,21 @@ pub struct HopDongPhong {
     pub ngay_thanh_ly: Option<NaiveDate>,
 }
 
-async fn legacy_service_requests(
+async fn default_contract_services(
     db: &MySqlPool,
     manager_id: i32,
-    req: &HopDongPhongRequest,
 ) -> AppResult<Vec<HopDongDichVuRequest>> {
-    let services: Vec<(i32, String)> = sqlx::query_as(
-        "SELECT ma_dich_vu, ten_dich_vu FROM dich_vu WHERE ma_quan_ly = ? AND trang_thai = 'hoatDong'",
+    let services: Vec<i32> = sqlx::query_scalar(
+        "SELECT ma_dich_vu FROM dich_vu \
+         WHERE ma_quan_ly = ? AND trang_thai = 'hoatDong' AND ten_dich_vu IN ('Điện', 'Nước') \
+         ORDER BY ma_dich_vu",
     )
     .bind(manager_id)
     .fetch_all(db)
     .await?;
     Ok(services
         .into_iter()
-        .filter(|(_, name)| {
-            matches!(name.as_str(), "Điện" | "Nước")
-                || (name == "Rác" && req.dv_rac.unwrap_or(false))
-                || (name == "Wi-Fi" && req.dv_wifi.unwrap_or(false))
-                || (name == "Cáp" && req.dv_cap.unwrap_or(false))
-                || (name == "Dịch vụ khác" && req.dv_khac.unwrap_or(false))
-        })
-        .map(|(ma_dich_vu, _)| HopDongDichVuRequest {
+        .map(|ma_dich_vu| HopDongDichVuRequest {
             ma_dich_vu,
             don_gia_thoa_thuan: None,
             so_luong_mac_dinh: None,
@@ -119,8 +109,8 @@ fn contract_select() -> String {
         "SELECT hdp.ma_hop_dong_phong, hdp.ma_quan_ly AS ma_tai_khoan, tk.ho_ten AS ten_tai_khoan, \
          (SELECT xk.ma_khach {MAIN_TENANT_SUBQUERY}) AS ma_khach_thue, \
          (SELECT xk.ho_ten {MAIN_TENANT_SUBQUERY}) AS ten_khach_thue, \
-         hdp.ma_phong, p.ten_phong, hdp.tien_phong, hdp.tien_coc, hdp.dv_rac, hdp.dv_wifi, \
-         hdp.dv_cap, hdp.dv_khac, hdp.ngay_bat_dau, hdp.ngay_ket_thuc, hdp.ngay_tao, hdp.trang_thai, hdp.ngay_thanh_ly \
+         hdp.ma_phong, p.ten_phong, hdp.tien_phong, hdp.tien_coc, \
+         hdp.ngay_bat_dau, hdp.ngay_ket_thuc, hdp.ngay_tao, hdp.trang_thai, hdp.ngay_thanh_ly \
          FROM hop_dong_phong hdp \
          LEFT JOIN tai_khoan tk ON tk.ma_tai_khoan = hdp.ma_quan_ly \
          LEFT JOIN phong p ON p.ma_phong = hdp.ma_phong"
@@ -545,14 +535,6 @@ pub struct HopDongPhongRequest {
     tien_phong: Option<Decimal>,
     #[serde(default, deserialize_with = "opt_decimal")]
     tien_coc: Option<Decimal>,
-    #[serde(default, deserialize_with = "opt_bool")]
-    dv_rac: Option<bool>,
-    #[serde(default, deserialize_with = "opt_bool")]
-    dv_wifi: Option<bool>,
-    #[serde(default, deserialize_with = "opt_bool")]
-    dv_cap: Option<bool>,
-    #[serde(default, deserialize_with = "opt_bool")]
-    dv_khac: Option<bool>,
     #[serde(default)]
     dich_vus: Option<Vec<HopDongDichVuRequest>>,
     #[serde(default, deserialize_with = "opt_date")]
@@ -654,7 +636,7 @@ pub async fn create_contract(
     }
     let services_to_save = match req.dich_vus.clone() {
         Some(services) => services,
-        None => legacy_service_requests(db, manager_id, &req).await?,
+        None => default_contract_services(db, manager_id).await?,
     };
     for id in &tenant_ids {
         own_tenant(db, manager_id, *id).await?;
@@ -714,18 +696,14 @@ pub async fn create_contract(
     }
 
     let result = sqlx::query(
-        "INSERT INTO hop_dong_phong (ma_phong, ma_quan_ly, tien_phong, tien_coc, dv_rac, dv_wifi, \
-         dv_cap, dv_khac, ngay_bat_dau, ngay_ket_thuc, trang_thai, ngay_tao) \
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'hoatDong', ?)",
+        "INSERT INTO hop_dong_phong (ma_phong, ma_quan_ly, tien_phong, tien_coc, \
+         ngay_bat_dau, ngay_ket_thuc, trang_thai, ngay_tao) \
+         VALUES (?, ?, ?, ?, ?, ?, 'hoatDong', ?)",
     )
     .bind(room_id)
     .bind(tai_khoan.ma_tai_khoan)
     .bind(tien_phong)
     .bind(req.tien_coc.unwrap_or_default())
-    .bind(req.dv_rac.unwrap_or(false))
-    .bind(req.dv_wifi.unwrap_or(false))
-    .bind(req.dv_cap.unwrap_or(false))
-    .bind(req.dv_khac.unwrap_or(false))
     .bind(req.ngay_bat_dau)
     .bind(req.ngay_ket_thuc)
     .bind(today)

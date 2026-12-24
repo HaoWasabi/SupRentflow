@@ -34,10 +34,6 @@ pub struct SuDungDichVu {
     pub ten_phong: Option<String>,
     pub ma_quan_ly: Option<i32>,
     pub thang_nam: Option<NaiveDate>,
-    pub chi_so_dien_cu: Option<i64>,
-    pub chi_so_dien_moi: Option<i64>,
-    pub chi_so_nuoc_cu: Option<i64>,
-    pub chi_so_nuoc_moi: Option<i64>,
     pub trang_thai: Option<String>,
     #[sqlx(skip)]
     pub chi_tiet_dich_vu: Vec<SuDungDichVuChiTiet>,
@@ -83,20 +79,8 @@ struct UsageDetailRow {
     he_so: Decimal,
 }
 
-impl SuDungDichVu {
-    pub fn so_dien(&self) -> i64 {
-        self.chi_so_dien_moi.unwrap_or(0) - self.chi_so_dien_cu.unwrap_or(0)
-    }
-
-    pub fn so_nuoc(&self) -> i64 {
-        self.chi_so_nuoc_moi.unwrap_or(0) - self.chi_so_nuoc_cu.unwrap_or(0)
-    }
-}
-
-// Các cột chỉ số trong DB là DECIMAL nhưng entity Java dùng Integer -> ép về số nguyên.
-const SELECT: &str = "SELECT s.id, s.phong_ma_phong AS ma_phong, p.ten_phong, s.ma_quan_ly, s.thang_nam, \
-     CAST(s.chi_so_dien_cu AS SIGNED) AS chi_so_dien_cu, CAST(s.chi_so_dien_moi AS SIGNED) AS chi_so_dien_moi, \
-     CAST(s.chi_so_nuoc_cu AS SIGNED) AS chi_so_nuoc_cu, CAST(s.chi_so_nuoc_moi AS SIGNED) AS chi_so_nuoc_moi, \
+const SELECT: &str =
+    "SELECT s.id, s.phong_ma_phong AS ma_phong, p.ten_phong, s.ma_quan_ly, s.thang_nam, \
      s.trang_thai \
      FROM su_dung_dich_vu s LEFT JOIN phong p ON p.ma_phong = s.phong_ma_phong";
 
@@ -198,22 +182,30 @@ pub struct SuDungDichVuRequest {
     ma_phong: Option<i32>,
     #[serde(default, deserialize_with = "opt_date")]
     thang_nam: Option<NaiveDate>,
-    #[serde(default, deserialize_with = "opt_i32")]
-    chi_so_dien_cu: Option<i32>,
-    #[serde(default, deserialize_with = "opt_i32")]
-    chi_so_dien_moi: Option<i32>,
-    #[serde(default, deserialize_with = "opt_i32")]
-    chi_so_nuoc_cu: Option<i32>,
-    #[serde(default, deserialize_with = "opt_i32")]
-    chi_so_nuoc_moi: Option<i32>,
     #[serde(default)]
     trang_thai: Option<String>,
-    #[serde(default)]
     chi_tiet_dich_vu: Option<Vec<SuDungDichVuChiTietRequest>>,
 }
 
 fn not_found(id: i32) -> AppError {
     AppError::not_found(format!("không tìm thấy sử dụng dịch vụ id: {id}"))
+}
+
+fn validate_index_reading(old: Option<Decimal>, new: Option<Decimal>) -> AppResult<()> {
+    let (Some(old), Some(new)) = (old, new) else {
+        return Err(AppError::bad_request(
+            "Phải nhập đủ chỉ số cũ và chỉ số mới cho dịch vụ",
+        ));
+    };
+    if old < Decimal::ZERO || new < Decimal::ZERO {
+        return Err(AppError::bad_request("Chỉ số dịch vụ không được âm"));
+    }
+    if new < old {
+        return Err(AppError::bad_request(
+            "Chỉ số mới không được nhỏ hơn chỉ số cũ",
+        ));
+    }
+    Ok(())
 }
 
 async fn write_usage_details(
@@ -247,12 +239,6 @@ async fn write_usage_details(
         {
             return Err(AppError::bad_request("Số lượng và hệ số không được âm"));
         }
-        if matches!((detail.chi_so_cu, detail.chi_so_moi), (Some(old), Some(new)) if new < old) {
-            return Err(AppError::bad_request(
-                "Chỉ số mới không được nhỏ hơn chỉ số cũ",
-            ));
-        }
-
         let service: Option<(i32, String)> =
             sqlx::query_as("SELECT ma_quan_ly, kieu_tinh FROM dich_vu WHERE ma_dich_vu = ?")
                 .bind(detail.ma_dich_vu)
@@ -303,13 +289,14 @@ async fn write_usage_details(
                     detail.ma_dich_vu
                 )))
             }
-            "CHI_SO" if detail.chi_so_cu.is_none() || detail.chi_so_moi.is_none() => {
-                return Err(AppError::bad_request(format!(
-                    "Phải nhập đủ hai chỉ số cho dịch vụ {}",
-                    detail.ma_dich_vu
-                )))
+            "CHI_SO" => {
+                validate_index_reading(detail.chi_so_cu, detail.chi_so_moi)?;
             }
-            "SO_LUONG" | "CHI_SO" => {}
+            "SO_LUONG" => {
+                if detail.chi_so_cu.is_some() || detail.chi_so_moi.is_some() {
+                    validate_index_reading(detail.chi_so_cu, detail.chi_so_moi)?;
+                }
+            }
             _ => return Err(AppError::bad_request("Kiểu tính tiền dịch vụ không hợp lệ")),
         }
 
@@ -330,79 +317,6 @@ async fn write_usage_details(
     Ok(())
 }
 
-async fn legacy_meter_details(
-    db: &MySqlPool,
-    manager_id: i32,
-    req: &SuDungDichVuRequest,
-) -> AppResult<Vec<SuDungDichVuChiTietRequest>> {
-    let (Some(dien_cu), Some(dien_moi), Some(nuoc_cu), Some(nuoc_moi)) = (
-        req.chi_so_dien_cu,
-        req.chi_so_dien_moi,
-        req.chi_so_nuoc_cu,
-        req.chi_so_nuoc_moi,
-    ) else {
-        return Err(AppError::bad_request(
-            "Phải nhập đủ chỉ số điện cũ/mới và nước cũ/mới",
-        ));
-    };
-    let services: Vec<(i32, String)> = sqlx::query_as(
-        "SELECT ma_dich_vu, ten_dich_vu FROM dich_vu \
-         WHERE ma_quan_ly = ? AND kieu_tinh = 'CHI_SO' AND ten_dich_vu IN ('Điện', 'Nước')",
-    )
-    .bind(manager_id)
-    .fetch_all(db)
-    .await?;
-    let mut details = Vec::new();
-    for (id, name) in services {
-        let (old, new) = match name.as_str() {
-            "Điện" => (dien_cu, dien_moi),
-            "Nước" => (nuoc_cu, nuoc_moi),
-            _ => continue,
-        };
-        details.push(SuDungDichVuChiTietRequest {
-            ma_dich_vu: id,
-            so_luong: None,
-            chi_so_cu: Some(Decimal::from(old)),
-            chi_so_moi: Some(Decimal::from(new)),
-            he_so: Some(Decimal::ONE),
-        });
-    }
-    if details.len() != 2 {
-        return Err(AppError::bad_request(
-            "Không tìm thấy dịch vụ đo chỉ số điện và nước trong danh mục của chủ trọ",
-        ));
-    }
-    Ok(details)
-}
-
-/// Kiểm tra chỉ số: đủ 4 giá trị, không âm, chỉ số mới >= chỉ số cũ.
-pub fn validate_readings(
-    dien_cu: Option<i32>,
-    dien_moi: Option<i32>,
-    nuoc_cu: Option<i32>,
-    nuoc_moi: Option<i32>,
-) -> AppResult<()> {
-    let (Some(dc), Some(dm), Some(nc), Some(nm)) = (dien_cu, dien_moi, nuoc_cu, nuoc_moi) else {
-        return Err(AppError::bad_request(
-            "Phải nhập đủ chỉ số điện cũ/mới và nước cũ/mới",
-        ));
-    };
-    if dc < 0 || dm < 0 || nc < 0 || nm < 0 {
-        return Err(AppError::bad_request("Chỉ số điện nước không được âm"));
-    }
-    if dm < dc {
-        return Err(AppError::bad_request(format!(
-            "Chỉ số điện mới ({dm}) nhỏ hơn chỉ số điện cũ ({dc})"
-        )));
-    }
-    if nm < nc {
-        return Err(AppError::bad_request(format!(
-            "Chỉ số nước mới ({nm}) nhỏ hơn chỉ số nước cũ ({nc})"
-        )));
-    }
-    Ok(())
-}
-
 /// Chỉ số gần nhất của phòng trước tháng `thang_nam` (dùng để điền chỉ số cũ còn thiếu).
 async fn previous_usage(
     db: &MySqlPool,
@@ -414,11 +328,15 @@ async fn previous_usage(
         "{SELECT} WHERE s.phong_ma_phong = ? AND s.thang_nam < ? AND s.trang_thai = 'hoatDong' \
          ORDER BY s.thang_nam DESC, s.id DESC LIMIT 1"
     );
-    Ok(sqlx::query_as::<_, SuDungDichVu>(&sql)
+    let usage = sqlx::query_as::<_, SuDungDichVu>(&sql)
         .bind(room_id)
         .bind(first_day)
         .fetch_optional(db)
-        .await?)
+        .await?;
+    match usage {
+        Some(usage) => Ok(attach_details(db, vec![usage]).await?.into_iter().next()),
+        None => Ok(None),
+    }
 }
 
 /// Không cho sửa / xóa chỉ số khi tháng đó đã có hóa đơn (chưa hủy), tránh lệch số liệu.
@@ -558,25 +476,26 @@ async fn create(
         ));
     }
 
-    let service_details = match req.chi_tiet_dich_vu.take() {
-        Some(details) => details,
-        None => {
-            if req.chi_so_dien_cu.is_none() || req.chi_so_nuoc_cu.is_none() {
-                if let Some(prev) = previous_usage(&s.db, room_id, thang_nam).await? {
-                    let to_i32 = |v: Option<i64>| v.and_then(|x| i32::try_from(x).ok());
-                    req.chi_so_dien_cu = req.chi_so_dien_cu.or(to_i32(prev.chi_so_dien_moi));
-                    req.chi_so_nuoc_cu = req.chi_so_nuoc_cu.or(to_i32(prev.chi_so_nuoc_moi));
+    let mut service_details = req
+        .chi_tiet_dich_vu
+        .take()
+        .ok_or_else(|| AppError::bad_request("chiTietDichVu không được để trống"))?;
+    if service_details
+        .iter()
+        .any(|detail| detail.chi_so_cu.is_none())
+    {
+        if let Some(previous) = previous_usage(&s.db, room_id, thang_nam).await? {
+            for detail in &mut service_details {
+                if detail.chi_so_cu.is_none() {
+                    detail.chi_so_cu = previous
+                        .chi_tiet_dich_vu
+                        .iter()
+                        .find(|previous_detail| previous_detail.ma_dich_vu == detail.ma_dich_vu)
+                        .and_then(|previous_detail| previous_detail.chi_so_moi);
                 }
             }
-            validate_readings(
-                req.chi_so_dien_cu,
-                req.chi_so_dien_moi,
-                req.chi_so_nuoc_cu,
-                req.chi_so_nuoc_moi,
-            )?;
-            legacy_meter_details(&s.db, user.id, &req).await?
         }
-    };
+    }
 
     let trang_thai = match req.trang_thai.as_deref().map(str::trim) {
         None | Some("") => "hoatDong",
@@ -591,14 +510,10 @@ async fn create(
 
     let mut tx = s.db.begin().await?;
     let result = sqlx::query(
-        "INSERT INTO su_dung_dich_vu (thang_nam, chi_so_dien_cu, chi_so_dien_moi, chi_so_nuoc_cu, \
-         chi_so_nuoc_moi, trang_thai, phong_ma_phong, ma_quan_ly) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+        "INSERT INTO su_dung_dich_vu (thang_nam, trang_thai, phong_ma_phong, ma_quan_ly) \
+         VALUES (?, ?, ?, ?)",
     )
     .bind(thang_nam)
-    .bind(req.chi_so_dien_cu)
-    .bind(req.chi_so_dien_moi)
-    .bind(req.chi_so_nuoc_cu)
-    .bind(req.chi_so_nuoc_moi)
     .bind(trang_thai)
     .bind(room_id)
     .bind(room.ma_quan_ly)
@@ -620,31 +535,12 @@ async fn update(
 ) -> AppResult<Json<Value>> {
     own_usage(&s.db, user.id, id).await?;
     let current = find_usage(&s.db, id).await?.ok_or_else(|| not_found(id))?;
-    let details = match req.chi_tiet_dich_vu.take() {
-        Some(details) => details,
-        None => {
-            validate_readings(
-                req.chi_so_dien_cu,
-                req.chi_so_dien_moi,
-                req.chi_so_nuoc_cu,
-                req.chi_so_nuoc_moi,
-            )?;
-            legacy_meter_details(&s.db, user.id, &req).await?
-        }
-    };
+    let details = req
+        .chi_tiet_dich_vu
+        .take()
+        .ok_or_else(|| AppError::bad_request("chiTietDichVu không được để trống"))?;
     ensure_not_invoiced(&s.db, &current).await?;
     let mut tx = s.db.begin().await?;
-    sqlx::query(
-        "UPDATE su_dung_dich_vu SET chi_so_dien_cu = ?, chi_so_dien_moi = ?, chi_so_nuoc_cu = ?, \
-         chi_so_nuoc_moi = ? WHERE id = ?",
-    )
-    .bind(req.chi_so_dien_cu)
-    .bind(req.chi_so_dien_moi)
-    .bind(req.chi_so_nuoc_cu)
-    .bind(req.chi_so_nuoc_moi)
-    .bind(id)
-    .execute(&mut *tx)
-    .await?;
     sqlx::query("DELETE FROM su_dung_dich_vu_chi_tiet WHERE id_su_dung_dich_vu = ?")
         .bind(id)
         .execute(&mut *tx)
@@ -672,15 +568,16 @@ async fn remove(
 
 #[cfg(test)]
 mod tests {
-    use super::validate_readings;
+    use super::validate_index_reading;
+    use rust_decimal::Decimal;
 
     #[test]
-    fn readings_must_be_complete_non_negative_and_increasing() {
-        assert!(validate_readings(Some(100), Some(150), Some(10), Some(12)).is_ok());
-        assert!(validate_readings(Some(100), Some(100), Some(10), Some(10)).is_ok());
-        assert!(validate_readings(None, Some(150), Some(10), Some(12)).is_err());
-        assert!(validate_readings(Some(100), Some(90), Some(10), Some(12)).is_err());
-        assert!(validate_readings(Some(100), Some(150), Some(10), Some(9)).is_err());
-        assert!(validate_readings(Some(-1), Some(150), Some(10), Some(12)).is_err());
+    fn service_readings_must_be_complete_non_negative_and_increasing() {
+        let reading = |value| Some(Decimal::from(value));
+        assert!(validate_index_reading(reading(100), reading(150)).is_ok());
+        assert!(validate_index_reading(reading(100), reading(100)).is_ok());
+        assert!(validate_index_reading(None, reading(150)).is_err());
+        assert!(validate_index_reading(reading(100), reading(90)).is_err());
+        assert!(validate_index_reading(reading(-1), reading(150)).is_err());
     }
 }

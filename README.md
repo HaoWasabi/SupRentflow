@@ -50,9 +50,9 @@ migrations/            # script tạo và nâng cấp CSDL
 1. Cài Rust (stable) và MySQL 8. Trên Windows, cài thêm Visual Studio hoặc
    Build Tools với workload **Desktop development with C++**, MSVC v143 và
    Windows 10/11 SDK.
-2. Database mặc định trong `migrations/schema.sql` và Docker Compose là `so_tro_online`.
-   Chỉ chạy schema khi tạo database mới; không chạy migration nếu chưa xác định đúng phiên bản
-   database hiện có và đã sao lưu.
+2. CSDL mặc định là `so_tro_online`, yêu cầu MySQL 8.0.16+. Hướng dẫn tạo CSDL mới và nạp dữ liệu
+   demo nằm trong [`migrations/README.md`](migrations/README.md). Không dùng script này để nâng cấp
+   database đang có dữ liệu.
 3. Mở `.env` ở thư mục gốc và thay `YOUR_MYSQL_PASSWORD` trong `DATABASE_URL`. Nếu mật khẩu
    có ký tự đặc biệt như `@`, `:` hoặc `/`, hãy URL-encode phần mật khẩu. Tạo `JWT_SECRET`
    ngẫu nhiên dài ít nhất 32 ký tự; các cấu hình SMTP, Google, OpenAI... chỉ cần nếu dùng.
@@ -87,12 +87,12 @@ Mở `http://localhost:3000`. Backend phải đang chạy ở `http://localhost:
 `frontend/.env.example` thành `frontend/.env.local` rồi sửa `NEXT_PUBLIC_API_URL`.
 Bản production: `npm run build` rồi `npm start`.
 
-## Nâng cấp danh mục dịch vụ
+## Database V2
 
-- CSDL mới: chạy `migrations/schema.sql`.
-- CSDL hiện có đang dùng bảng giá dịch vụ cũ: dừng backend và tạo bản sao lưu đầy đủ trước khi thực hiện. Chạy `migrations/upgrade_service_catalog.sql` đúng một lần trên database `so_tro_online` sau khi đã kiểm tra các điều kiện preflight trong đầu file.
-- Migration giữ lại bảng giá cũ dưới tên `dich_vu_legacy`, giữ các cột dịch vụ cũ trên hợp đồng/chỉ số để tương thích và tạo bản ghi dịch vụ/giá thỏa thuận cho dữ liệu hiện có. MySQL tự commit DDL; không có rollback an toàn bằng cách chạy ngược script. Nếu cần phục hồi, khôi phục toàn bộ backup trước khi chạy backend phiên bản mới.
-- Không chạy `schema.sql` lên CSDL đang sử dụng hoặc chạy migration trên môi trường thật khi chưa được phê duyệt. Xác nhận database/backup, kiểm tra truy vấn preflight, chạy migration trên bản sao thử nghiệm và đối chiếu số hợp đồng, chỉ số, hóa đơn trước khi triển khai.
+- `migrations/database.sql` là script dựng mới schema 15 bảng và nạp dữ liệu demo.
+- Script xóa các bảng nghiệp vụ hiện có trong CSDL được chọn. Sao lưu trước và chỉ dùng cho CSDL mới hoặc môi trường thử nghiệm.
+- Script không chọn schema bằng `USE`; cần tạo và chọn `so_tro_online` trên dòng lệnh trước khi chạy. Chi tiết ở [`migrations/README.md`](migrations/README.md).
+- Không dùng script dựng mới để nâng cấp CSDL production. Việc nâng cấp dữ liệu hiện có cần migration riêng, được kiểm thử và sao lưu trước.
 ## Phân quyền
 
 - Công khai: `/api/auth/**`, `/api/chatbot/**`, `/oauth2/**`, `/login/oauth2/**`.
@@ -125,17 +125,15 @@ Font PDF chuẩn không có dấu tiếng Việt. Ứng dụng dùng `PDF_FONT_P
 - Lịch sử giá ghi lại các lần đổi giá cơ bản thủ công và các lần áp dụng đề xuất đã xác nhận; giá khởi tạo khi tạo phòng không được ghi như một lần thay đổi.
 - API nằm dưới `/api/room-pricing`; các route yêu cầu JWT và giới hạn dữ liệu theo chủ trọ đăng nhập.
 - Các route chính: `POST /rooms/:room_id/analyze`, `POST /rooms/analyze-many` (JSON `{"roomIds":[...]}`, tối đa 50 phòng), `GET /rooms/:room_id/history`, `GET /rooms/:room_id/price-changes`, `GET /model-info`, và `POST /recommendations/:id/apply` (JSON `{"confirm":true}`).
-- CSDL mới: các bảng lịch sử có trong `migrations/schema.sql`. CSDL hiện có: sao lưu trước, sau đó chạy `migrations/upgrade_room_price_recommendations.sql` đúng một lần. Không chạy migration tự động từ ứng dụng.
+- Các bảng lịch sử giá và đề xuất giá được tạo trong `migrations/database.sql` cho CSDL mới.
 
 ## Hướng dẫn sử dụng các tính năng mới
 
-### Chuẩn bị database hiện có
+### Chuẩn bị CSDL mới
 
-1. Dừng backend và sao lưu đầy đủ database trước khi thay đổi schema.
-2. Nếu database đang dùng bảng dịch vụ cũ, làm theo các bước kiểm tra và chạy `migrations/upgrade_service_catalog.sql` trong mục **Nâng cấp danh mục dịch vụ** ở trên.
-3. Để dùng chức năng đề xuất giá, chạy `migrations/upgrade_room_price_recommendations.sql` sau khi đã sao lưu.
-4. Nếu `tai_khoan.ma_tai_khoan` trên database cũ chưa có `AUTO_INCREMENT`, xác minh schema rồi chạy `migrations/upgrade_so_tro_online_account_id.sql`.
-5. Không chạy `migrations/schema.sql` lên database đang sử dụng. Khởi động lại backend sau khi migration cần thiết hoàn tất.
+Làm theo các lệnh sao lưu, tạo CSDL và nạp `migrations/database.sql` trong
+[`migrations/README.md`](migrations/README.md). Script này không dùng để nâng cấp CSDL hiện có;
+hãy sao lưu và chuẩn bị migration riêng trước khi cập nhật production.
 
 ### Thêm dịch vụ và tính phí trên hợp đồng
 

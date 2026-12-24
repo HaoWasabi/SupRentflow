@@ -1,42 +1,44 @@
--- Dữ liệu mẫu cho SoTroOnline (bản Rust), sinh ngày 2026-12-23.
--- XÓA TOÀN BỘ các bảng nghiệp vụ trong CSDL đang chọn, tạo lại theo migrations/schema.sql
--- rồi nạp dữ liệu mẫu. Không cần chạy thêm upgrade_v2_integrity.sql sau file này.
+-- Script MySQL 8.0.16+ dựng schema mới và nạp dữ liệu demo.
+-- CẢNH BÁO: script xóa toàn bộ dữ liệu trong 15 bảng nghiệp vụ bên dưới.
+-- Sao lưu trước: mysqldump -u root -p so_tro_online > backup.sql
+-- Tạo CSDL nếu chưa có: mysql -u root -p -e "CREATE DATABASE IF NOT EXISTS so_tro_online CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci"
+-- Chạy: mysql -u root -p so_tro_online < migrations/database.sql
+-- Chạy với CSDL đã chọn là so_tro_online; script không chứa câu lệnh USE.
 --
--- Sao lưu trước:  mysqldump -u root -p <ten_db> > backup.sql
--- Chạy:           mysql -u root -p <ten_db> < migrations/mock_data.sql
+-- Tài khoản demo (mật khẩu chung: Demo@123456):
+--   chutro.demo@sotro.vn - chủ trọ chính, có đủ dữ liệu
+--   chutro2.demo@sotro.vn - chủ trọ thứ hai, kiểm tra phân quyền
+--   taikhoan.daxoa@sotro.vn - tài khoản đã xóa, đăng nhập phải bị từ chối
 --
--- Tài khoản đăng nhập (mật khẩu chung: Demo@123456):
---   chutro.demo@sotro.vn   - chủ trọ chính, có đủ dữ liệu
---   chutro2.demo@sotro.vn  - chủ trọ thứ hai (kiểm tra phân quyền: không thấy dữ liệu của nhau)
---   taikhoan.daxoa@sotro.vn - tài khoản đã xóa, phải bị từ chối đăng nhập
---
--- Kịch bản có sẵn (tháng hiện tại = 12/2026):
---   * P101 (HĐ 1): bắt đầu giữa tháng 9/2026; hóa đơn 10/2026 trả một phần, 11/2026 chưa trả;
---     đã có chỉ số điện nước tháng 12/2026 để thử lập hóa đơn tháng này.
---   * P102 (HĐ 2): trả đủ; hóa đơn 11/2026 có 1 phiếu thu đã hủy.
---   * P103 (HĐ 3): 3 khách, vào ở ngày 15/11, hóa đơn tính theo ngày, chưa trả.
---   * P201 (HĐ 4): đã có chỉ số tháng 11/2026 nhưng CHƯA lập hóa đơn (hiện ở danh sách "chưa có hóa đơn").
---   * P203 (HĐ 5): hợp đồng đã hết hạn và đã thanh lý, tháng cuối được cấn trừ tiền cọc.
---   * P301 đang bảo trì; P202, P302 trống; khách "Mai Thị Kim" đã xóa.
---   * Các bảng batch_* (nếu còn từ bản Java) không bị đụng tới.
+-- Kịch bản kiểm thử (kỳ hiện tại 12/2026):
+--   * P101 (HĐ 1): bắt đầu giữa tháng 9/2026; hóa đơn 10/2026 trả một phần,
+--     tháng 11/2026 còn nợ; đã có chỉ số tháng 12/2026 để thử lập hóa đơn.
+--   * P102 (HĐ 2): đã trả đủ; hóa đơn 11/2026 có một phiếu thu đã hủy.
+--   * P103 (HĐ 3): 3 khách vào ở ngày 15/11; hóa đơn tính theo ngày, chưa trả.
+--   * P201 (HĐ 4): có chỉ số tháng 11/2026 nhưng chưa lập hóa đơn.
+--   * P203 (HĐ 5): hợp đồng hết hạn, đã thanh lý; tháng cuối cấn trừ tiền cọc.
+--   * P301 đang bảo trì; P202/P302 trống; khách Mai Thị Kim đã xóa.
 
 SET NAMES utf8mb4;
-SET FOREIGN_KEY_CHECKS = 0;
 
 DROP TABLE IF EXISTS `phieu_thu`;
 DROP TABLE IF EXISTS `chi_tiet_hoa_don`;
 DROP TABLE IF EXISTS `hoa_don`;
-DROP TABLE IF EXISTS `su_dung_dich_vu`;
+DROP TABLE IF EXISTS `su_dung_dich_vu_chi_tiet`;
+DROP TABLE IF EXISTS `hop_dong_dich_vu`;
 DROP TABLE IF EXISTS `hop_dong_khach_thue`;
+DROP TABLE IF EXISTS `su_dung_dich_vu`;
 DROP TABLE IF EXISTS `hop_dong_phong`;
+DROP TABLE IF EXISTS `lich_su_gia_phong`;
+DROP TABLE IF EXISTS `lich_su_du_doan_gia`;
 DROP TABLE IF EXISTS `dich_vu`;
 DROP TABLE IF EXISTS `khach_thue`;
 DROP TABLE IF EXISTS `phong`;
 DROP TABLE IF EXISTS `khoi_phuc_mat_khau`;
 DROP TABLE IF EXISTS `tai_khoan`;
-SET FOREIGN_KEY_CHECKS = 1;
 
--- ===================== Cấu trúc bảng (từ schema.sql) =====================
+CREATE DATABASE IF NOT EXISTS `so_tro_online`
+  CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci;
 
 CREATE TABLE `tai_khoan` (
   `ma_tai_khoan` int NOT NULL AUTO_INCREMENT,
@@ -53,7 +55,6 @@ CREATE TABLE `tai_khoan` (
   UNIQUE KEY `UK_tai_khoan_email` (`email`),
   UNIQUE KEY `UK_tai_khoan_ma_can_cuoc` (`ma_can_cuoc`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
-
 CREATE TABLE `khoi_phuc_mat_khau` (
   `id` bigint NOT NULL AUTO_INCREMENT,
   `token` varchar(255) NOT NULL,
@@ -65,7 +66,6 @@ CREATE TABLE `khoi_phuc_mat_khau` (
   UNIQUE KEY `UK_khoi_phuc_mat_khau_token` (`token`),
   KEY `IDX_khoi_phuc_mat_khau_email` (`email`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
-
 CREATE TABLE `phong` (
   `ma_phong` int NOT NULL AUTO_INCREMENT,
   `chieu_dai` decimal(38,2) DEFAULT NULL,
@@ -101,13 +101,20 @@ CREATE TABLE `khach_thue` (
 
 CREATE TABLE `dich_vu` (
   `ma_dich_vu` int NOT NULL AUTO_INCREMENT,
-  `don_gia_dien` decimal(38,2) DEFAULT NULL,
-  `don_gia_nuoc` decimal(38,2) DEFAULT NULL,
-  `don_gia_rac` decimal(38,2) DEFAULT NULL,
-  `don_gia_wifi` decimal(38,2) DEFAULT NULL,
-  `don_gia_cap` decimal(38,2) DEFAULT NULL,
-  `don_gia_khac` decimal(38,2) DEFAULT NULL,
-  PRIMARY KEY (`ma_dich_vu`)
+  `ten_dich_vu` varchar(120) NOT NULL,
+  `don_vi_tinh` varchar(40) NOT NULL,
+  `don_gia` decimal(38,2) NOT NULL,
+  `kieu_tinh` varchar(24) NOT NULL,
+  `trang_thai` varchar(24) NOT NULL DEFAULT 'hoatDong',
+  `ma_quan_ly` int NOT NULL,
+  `ngay_tao` timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `ngay_cap_nhat` timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (`ma_dich_vu`),
+  KEY `IDX_dich_vu_quan_ly_trang_thai` (`ma_quan_ly`, `trang_thai`),
+  CONSTRAINT `CK_dich_vu_don_gia` CHECK (`don_gia` >= 0),
+  CONSTRAINT `CK_dich_vu_kieu_tinh` CHECK (`kieu_tinh` IN ('CO_DINH', 'SO_LUONG', 'CHI_SO')),
+  CONSTRAINT `CK_dich_vu_trang_thai` CHECK (`trang_thai` IN ('hoatDong', 'daNgung')),
+  CONSTRAINT `FK_dich_vu_quan_ly` FOREIGN KEY (`ma_quan_ly`) REFERENCES `tai_khoan` (`ma_tai_khoan`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
 CREATE TABLE `hop_dong_phong` (
@@ -120,10 +127,6 @@ CREATE TABLE `hop_dong_phong` (
   `trang_thai` enum('daXoa','hoatDong') DEFAULT NULL,
   `ma_phong` int DEFAULT NULL,
   `ma_quan_ly` int DEFAULT NULL,
-  `dv_rac` boolean,
-  `dv_wifi` boolean,
-  `dv_cap` boolean,
-  `dv_khac` boolean,
   `ngay_thanh_ly` date DEFAULT NULL,
   PRIMARY KEY (`ma_hop_dong_phong`),
   CONSTRAINT `CK_hdp_ngay` CHECK (`ngay_ket_thuc` IS NULL OR `ngay_bat_dau` IS NULL OR `ngay_ket_thuc` >= `ngay_bat_dau`),
@@ -132,6 +135,27 @@ CREATE TABLE `hop_dong_phong` (
   KEY `FK_hop_dong_phong_quan_ly` (`ma_quan_ly`),
   CONSTRAINT `FK_hop_dong_phong_quan_ly` FOREIGN KEY (`ma_quan_ly`) REFERENCES `tai_khoan` (`ma_tai_khoan`),
   CONSTRAINT `FK_hop_dong_phong_phong` FOREIGN KEY (`ma_phong`) REFERENCES `phong` (`ma_phong`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+
+CREATE TABLE `hop_dong_dich_vu` (
+  `id` int NOT NULL AUTO_INCREMENT,
+  `ma_hop_dong_phong` int NOT NULL,
+  `ma_dich_vu` int NOT NULL,
+  `don_gia_thoa_thuan` decimal(38,2) NOT NULL,
+  `so_luong_mac_dinh` decimal(38,2) DEFAULT NULL,
+  `trang_thai` varchar(24) NOT NULL DEFAULT 'hoatDong',
+  `ngay_tao` timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `ngay_cap_nhat` timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `UK_hop_dong_dich_vu` (`ma_hop_dong_phong`, `ma_dich_vu`),
+  KEY `IDX_hop_dong_dich_vu_dich_vu` (`ma_dich_vu`),
+  CONSTRAINT `CK_hop_dong_dich_vu_gia` CHECK (`don_gia_thoa_thuan` >= 0),
+  CONSTRAINT `CK_hop_dong_dich_vu_so_luong` CHECK (`so_luong_mac_dinh` IS NULL OR `so_luong_mac_dinh` >= 0),
+  CONSTRAINT `CK_hop_dong_dich_vu_trang_thai` CHECK (`trang_thai` IN ('hoatDong', 'daNgung')),
+  CONSTRAINT `FK_hop_dong_dich_vu_hop_dong`
+    FOREIGN KEY (`ma_hop_dong_phong`) REFERENCES `hop_dong_phong` (`ma_hop_dong_phong`),
+  CONSTRAINT `FK_hop_dong_dich_vu_dich_vu`
+    FOREIGN KEY (`ma_dich_vu`) REFERENCES `dich_vu` (`ma_dich_vu`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
 CREATE TABLE `hop_dong_khach_thue` (
@@ -157,20 +181,36 @@ CREATE TABLE `hop_dong_khach_thue` (
 
 CREATE TABLE `su_dung_dich_vu` (
   `id` int NOT NULL AUTO_INCREMENT,
-  `chi_so_dien_cu` decimal(38,2) DEFAULT NULL,
-  `chi_so_dien_moi` decimal(38,2) DEFAULT NULL,
-  `chi_so_nuoc_cu` decimal(38,2) DEFAULT NULL,
-  `chi_so_nuoc_moi` decimal(38,2) DEFAULT NULL,
   `thang_nam` date DEFAULT NULL,
   `trang_thai` enum('daXoa','hoatDong') DEFAULT NULL,
   `phong_ma_phong` int DEFAULT NULL,
   `ma_quan_ly` int DEFAULT NULL,
+  `active_key` tinyint GENERATED ALWAYS AS (IF(`trang_thai` = 'daXoa', NULL, 1)) STORED,
   PRIMARY KEY (`id`),
-  CONSTRAINT `CK_sddv_dien` CHECK (`chi_so_dien_moi` IS NULL OR `chi_so_dien_cu` IS NULL OR `chi_so_dien_moi` >= `chi_so_dien_cu`),
-  CONSTRAINT `CK_sddv_nuoc` CHECK (`chi_so_nuoc_moi` IS NULL OR `chi_so_nuoc_cu` IS NULL OR `chi_so_nuoc_moi` >= `chi_so_nuoc_cu`),
+  UNIQUE KEY `UK_su_dung_dich_vu_phong_thang` (`phong_ma_phong`, `thang_nam`, `active_key`),
   KEY `FK_su_dung_dich_vu_phong` (`phong_ma_phong`),
   CONSTRAINT `FK_su_dung_dich_vu_phong` FOREIGN KEY (`phong_ma_phong`) REFERENCES `phong` (`ma_phong`),
   CONSTRAINT `FK_su_dung_dich_vu_quan_ly` FOREIGN KEY (`ma_quan_ly`) REFERENCES `tai_khoan` (`ma_tai_khoan`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+
+CREATE TABLE `su_dung_dich_vu_chi_tiet` (
+  `id` int NOT NULL AUTO_INCREMENT,
+  `id_su_dung_dich_vu` int NOT NULL,
+  `ma_dich_vu` int NOT NULL,
+  `so_luong` decimal(38,2) DEFAULT NULL,
+  `chi_so_cu` decimal(38,2) DEFAULT NULL,
+  `chi_so_moi` decimal(38,2) DEFAULT NULL,
+  `he_so` decimal(38,2) NOT NULL DEFAULT 1,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `UK_sddv_chi_tiet_dich_vu` (`id_su_dung_dich_vu`, `ma_dich_vu`),
+  KEY `IDX_sddv_chi_tiet_dich_vu` (`ma_dich_vu`),
+  CONSTRAINT `CK_sddv_chi_tiet_so_luong` CHECK (`so_luong` IS NULL OR `so_luong` >= 0),
+  CONSTRAINT `CK_sddv_chi_tiet_chi_so` CHECK (`chi_so_moi` IS NULL OR `chi_so_cu` IS NULL OR `chi_so_moi` >= `chi_so_cu`),
+  CONSTRAINT `CK_sddv_chi_tiet_he_so` CHECK (`he_so` >= 0),
+  CONSTRAINT `FK_sddv_chi_tiet_su_dung`
+    FOREIGN KEY (`id_su_dung_dich_vu`) REFERENCES `su_dung_dich_vu` (`id`) ON DELETE CASCADE,
+  CONSTRAINT `FK_sddv_chi_tiet_dich_vu`
+    FOREIGN KEY (`ma_dich_vu`) REFERENCES `dich_vu` (`ma_dich_vu`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
 CREATE TABLE `hoa_don` (
@@ -203,9 +243,14 @@ CREATE TABLE `chi_tiet_hoa_don` (
   `ten_dich_vu` varchar(255) DEFAULT NULL,
   `thanh_tien` decimal(38,2) DEFAULT NULL,
   `tien_thuc_te` decimal(38,2) DEFAULT NULL,
+  `ma_dich_vu` int DEFAULT NULL,
+  `don_vi_tinh` varchar(40) DEFAULT NULL,
   `ma_hoa_don` int DEFAULT NULL,
   PRIMARY KEY (`id`),
   KEY `FK_chi_tiet_hoa_don_hoa_don` (`ma_hoa_don`),
+  KEY `IDX_chi_tiet_hoa_don_dich_vu` (`ma_dich_vu`),
+  CONSTRAINT `FK_chi_tiet_hoa_don_dich_vu`
+    FOREIGN KEY (`ma_dich_vu`) REFERENCES `dich_vu` (`ma_dich_vu`) ON DELETE SET NULL,
   CONSTRAINT `FK_chi_tiet_hoa_don_hoa_don` FOREIGN KEY (`ma_hoa_don`) REFERENCES `hoa_don` (`ma_hoa_don`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
@@ -228,8 +273,59 @@ CREATE TABLE `phieu_thu` (
   CONSTRAINT `FK_phieu_thu_khach_thue` FOREIGN KEY (`ma_khach`) REFERENCES `khach_thue` (`ma_khach`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
--- ===================== Dữ liệu mẫu =====================
+CREATE TABLE `lich_su_du_doan_gia` (
+  `id` bigint NOT NULL AUTO_INCREMENT,
+  `ma_phong` int NOT NULL,
+  `ma_quan_ly` int NOT NULL,
+  `gia_hien_tai` decimal(38,2) DEFAULT NULL,
+  `gia_co_ban_tai_thoi_diem` decimal(38,2) DEFAULT NULL,
+  `gia_tham_chieu` decimal(38,2) DEFAULT NULL,
+  `gia_de_xuat` decimal(38,2) DEFAULT NULL,
+  `gia_thap` decimal(38,2) DEFAULT NULL,
+  `gia_cao` decimal(38,2) DEFAULT NULL,
+  `chenh_lech` decimal(38,2) DEFAULT NULL,
+  `chenh_lech_phan_tram` decimal(12,2) DEFAULT NULL,
+  `so_mau` int NOT NULL,
+  `mau_toi_thieu` int NOT NULL,
+  `nguong_giu_gia_phan_tram` decimal(8,2) NOT NULL,
+  `hanh_dong` varchar(24) NOT NULL,
+  `do_tin_cay` varchar(16) NOT NULL,
+  `pham_vi_du_lieu` varchar(48) NOT NULL,
+  `phuong_phap` varchar(48) NOT NULL,
+  `phien_ban_mo_hinh` varchar(32) NOT NULL,
+  `ty_le_lap_day_du_doan` decimal(5,2) DEFAULT NULL,
+  `insights` json NOT NULL,
+  `thoi_gian` datetime(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+  PRIMARY KEY (`id`),
+  KEY `IDX_lich_su_du_doan_gia_room_time` (`ma_quan_ly`, `ma_phong`, `thoi_gian`),
+  CONSTRAINT `FK_lich_su_du_doan_gia_phong`
+    FOREIGN KEY (`ma_phong`) REFERENCES `phong` (`ma_phong`),
+  CONSTRAINT `FK_lich_su_du_doan_gia_quan_ly`
+    FOREIGN KEY (`ma_quan_ly`) REFERENCES `tai_khoan` (`ma_tai_khoan`),
+  CONSTRAINT `CK_lich_su_du_doan_gia_so_mau` CHECK (`so_mau` >= 0 AND `mau_toi_thieu` > 0)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
+CREATE TABLE `lich_su_gia_phong` (
+  `id` bigint NOT NULL AUTO_INCREMENT,
+  `ma_phong` int NOT NULL,
+  `ma_quan_ly` int NOT NULL,
+  `ma_lich_su_du_doan_gia` bigint DEFAULT NULL,
+  `gia_cu` decimal(38,2) DEFAULT NULL,
+  `gia_moi` decimal(38,2) DEFAULT NULL,
+  `ly_do` varchar(255) NOT NULL,
+  `thoi_gian` datetime(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+  PRIMARY KEY (`id`),
+  KEY `IDX_lich_su_gia_phong_owner_room_time` (`ma_quan_ly`, `ma_phong`, `thoi_gian`),
+  KEY `IDX_lich_su_gia_phong_recommendation` (`ma_lich_su_du_doan_gia`),
+  CONSTRAINT `FK_lich_su_gia_phong_phong`
+    FOREIGN KEY (`ma_phong`) REFERENCES `phong` (`ma_phong`),
+  CONSTRAINT `FK_lich_su_gia_phong_quan_ly`
+    FOREIGN KEY (`ma_quan_ly`) REFERENCES `tai_khoan` (`ma_tai_khoan`),
+  CONSTRAINT `FK_lich_su_gia_phong_du_doan`
+    FOREIGN KEY (`ma_lich_su_du_doan_gia`) REFERENCES `lich_su_du_doan_gia` (`id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+
+-- Demo rows
 START TRANSACTION;
 
 INSERT INTO `tai_khoan` (`ma_tai_khoan`, `dien_thoai`, `email`, `ho_ten`, `ma_can_cuoc`, `mat_khau`, `ngay_sinh`, `ngay_tao`, `thuong_tru`, `trang_thai`) VALUES
@@ -237,8 +333,19 @@ INSERT INTO `tai_khoan` (`ma_tai_khoan`, `dien_thoai`, `email`, `ho_ten`, `ma_ca
   (2, '0912345678', 'chutro2.demo@sotro.vn', 'Trần Thị Hai', '079088005678', '$2b$12$8REJ6YvnLN3albpVYyxRSuJkiL8iCD7grEpYn5X3Mkmlk1kAUCgde', '1988-07-21 00:00:00', '2026-06-01 09:00:00', '45 Lê Lợi, Quận 3, TP.HCM', 'hoatDong'),
   (3, '0923456789', 'taikhoan.daxoa@sotro.vn', 'Lê Văn Đã Xóa', '079090009999', '$2b$12$8REJ6YvnLN3albpVYyxRSuJkiL8iCD7grEpYn5X3Mkmlk1kAUCgde', '1990-01-01 00:00:00', '2026-06-01 10:00:00', 'Hà Nội', 'daXoa');
 
-INSERT INTO `dich_vu` (`ma_dich_vu`, `don_gia_dien`, `don_gia_nuoc`, `don_gia_rac`, `don_gia_wifi`, `don_gia_cap`, `don_gia_khac`) VALUES
-  (1, 3500, 15000, 50000, 100000, 150000, 0);
+INSERT INTO `dich_vu` (`ma_dich_vu`, `ten_dich_vu`, `don_vi_tinh`, `don_gia`, `kieu_tinh`, `trang_thai`, `ma_quan_ly`) VALUES
+  (1, 'Điện', 'kWh', 3500, 'CHI_SO', 'hoatDong', 1),
+  (2, 'Nước', 'm³', 15000, 'CHI_SO', 'hoatDong', 1),
+  (3, 'Rác', 'tháng', 50000, 'CO_DINH', 'hoatDong', 1),
+  (4, 'Wi-Fi', 'tháng', 100000, 'CO_DINH', 'hoatDong', 1),
+  (5, 'Cáp', 'tháng', 150000, 'CO_DINH', 'hoatDong', 1),
+  (6, 'Dịch vụ khác', 'tháng', 0, 'CO_DINH', 'hoatDong', 1),
+  (7, 'Điện', 'kWh', 3500, 'CHI_SO', 'hoatDong', 2),
+  (8, 'Nước', 'm³', 15000, 'CHI_SO', 'hoatDong', 2),
+  (9, 'Rác', 'tháng', 50000, 'CO_DINH', 'hoatDong', 2),
+  (10, 'Wi-Fi', 'tháng', 100000, 'CO_DINH', 'hoatDong', 2),
+  (11, 'Cáp', 'tháng', 150000, 'CO_DINH', 'hoatDong', 2),
+  (12, 'Dịch vụ khác', 'tháng', 0, 'CO_DINH', 'hoatDong', 2);
 
 INSERT INTO `phong` (`ma_phong`, `chieu_dai`, `chieu_rong`, `dia_chi`, `gia_thue_co_ban`, `loai_phong`, `ten_phong`, `trang_thai`, `vat_dung`, `ma_quan_ly`, `so_luong_khach_toi_da`) VALUES
   (1, 5.0, 4.0, '12/3 Nguyễn Trãi, P. Bến Thành, Q.1', 3500000, 'Phòng đơn', 'P101', 'hoatDong', 'Giường, tủ quần áo, máy lạnh', 1, 2),
@@ -267,13 +374,13 @@ INSERT INTO `khach_thue` (`ma_khach`, `ho_ten`, `ma_can_cuoc`, `dien_thoai`, `ng
   (12, 'Đỗ Văn Long', '079194000201', '0932000201', '1994-07-07 00:00:00', '2026-06-01 09:00:00', 'Q.3, TP.HCM', 'hoatDong', 'khach12@example.com', 2),
   (13, 'Châu Thị Mỹ', '079199000202', '0932000202', '1999-09-09 00:00:00', '2026-06-01 09:00:00', 'Q.10, TP.HCM', 'hoatDong', 'khach13@example.com', 2);
 
-INSERT INTO `hop_dong_phong` (`ma_hop_dong_phong`, `ngay_bat_dau`, `ngay_ket_thuc`, `ngay_tao`, `tien_coc`, `tien_phong`, `trang_thai`, `ma_phong`, `ma_quan_ly`, `dv_rac`, `dv_wifi`, `dv_cap`, `dv_khac`, `ngay_thanh_ly`) VALUES
-  (1, '2026-09-10', '2027-09-09', '2026-09-08', 7000000, 3500000, 'hoatDong', 1, 1, 1, 1, 0, 0, NULL),
-  (2, '2026-09-01', '2027-08-31', '2026-08-30', 8400000, 4200000, 'hoatDong', 2, 1, 1, 1, 1, 0, NULL),
-  (3, '2026-11-15', '2027-11-14', '2026-11-13', 10000000, 5000000, 'hoatDong', 3, 1, 1, 1, 1, 0, NULL),
-  (4, '2026-10-01', '2027-09-30', '2026-09-29', 3200000, 3200000, 'hoatDong', 4, 1, 1, 0, 0, 0, NULL),
-  (5, '2026-08-01', '2026-10-31', '2026-07-30', 4000000, 4000000, 'daXoa', 6, 1, 1, 1, 0, 0, '2026-11-03'),
-  (6, '2026-10-01', '2027-09-30', '2026-09-29', 6000000, 3000000, 'hoatDong', 9, 2, 1, 1, 0, 0, NULL);
+INSERT INTO `hop_dong_phong` (`ma_hop_dong_phong`, `ngay_bat_dau`, `ngay_ket_thuc`, `ngay_tao`, `tien_coc`, `tien_phong`, `trang_thai`, `ma_phong`, `ma_quan_ly`, `ngay_thanh_ly`) VALUES
+  (1, '2026-09-10', '2027-09-09', '2026-09-08', 7000000, 3500000, 'hoatDong', 1, 1, NULL),
+  (2, '2026-09-01', '2027-08-31', '2026-08-30', 8400000, 4200000, 'hoatDong', 2, 1, NULL),
+  (3, '2026-11-15', '2027-11-14', '2026-11-13', 10000000, 5000000, 'hoatDong', 3, 1, NULL),
+  (4, '2026-10-01', '2027-09-30', '2026-09-29', 3200000, 3200000, 'hoatDong', 4, 1, NULL),
+  (5, '2026-08-01', '2026-10-31', '2026-07-30', 4000000, 4000000, 'daXoa', 6, 1, '2026-11-03'),
+  (6, '2026-10-01', '2027-09-30', '2026-09-29', 6000000, 3000000, 'hoatDong', 9, 2, NULL);
 
 INSERT INTO `hop_dong_khach_thue` (`ma_hop_dong_khach_thue`, `ma_hop_dong_phong`, `ma_khach`, `ngay_vao_o`, `ngay_ra_o`, `la_khach_dai_dien`, `trang_thai`) VALUES
   (1, 1, 1, '2026-09-10', NULL, 1, 'hoatDong'),
@@ -287,22 +394,81 @@ INSERT INTO `hop_dong_khach_thue` (`ma_hop_dong_khach_thue`, `ma_hop_dong_phong`
   (9, 5, 9, '2026-08-01', '2026-10-31', 0, 'daRa'),
   (10, 6, 12, '2026-10-01', NULL, 1, 'hoatDong');
 
-INSERT INTO `su_dung_dich_vu` (`id`, `chi_so_dien_cu`, `chi_so_dien_moi`, `chi_so_nuoc_cu`, `chi_so_nuoc_moi`, `thang_nam`, `trang_thai`, `phong_ma_phong`, `ma_quan_ly`) VALUES
-  (1, 1200, 1285, 340, 346, '2026-09-01', 'hoatDong', 1, 1),
-  (2, 1285, 1427, 346, 355, '2026-10-01', 'hoatDong', 1, 1),
-  (3, 1427, 1583, 355, 365, '2026-11-01', 'hoatDong', 1, 1),
-  (4, 1583, 1643, 365, 369, '2026-12-01', 'hoatDong', 1, 1),
-  (5, 2310, 2490, 512, 526, '2026-09-01', 'hoatDong', 2, 1),
-  (6, 2490, 2665, 526, 539, '2026-10-01', 'hoatDong', 2, 1),
-  (7, 2665, 2855, 539, 554, '2026-11-01', 'hoatDong', 2, 1),
-  (8, 860, 980, 120, 131, '2026-11-01', 'hoatDong', 3, 1),
-  (9, 3050, 3148, 701, 708, '2026-10-01', 'hoatDong', 4, 1),
-  (10, 3148, 3258, 708, 716, '2026-11-01', 'hoatDong', 4, 1),
-  (11, 4100, 4230, 905, 915, '2026-08-01', 'hoatDong', 6, 1),
-  (12, 4230, 4355, 915, 926, '2026-09-01', 'hoatDong', 6, 1),
-  (13, 4355, 4495, 926, 938, '2026-10-01', 'hoatDong', 6, 1),
-  (14, 500, 600, 60, 68, '2026-10-01', 'hoatDong', 9, 2),
-  (15, 600, 705, 68, 77, '2026-11-01', 'hoatDong', 9, 2);
+INSERT INTO `hop_dong_dich_vu` (`id`, `ma_hop_dong_phong`, `ma_dich_vu`, `don_gia_thoa_thuan`, `so_luong_mac_dinh`) VALUES
+  (1, 1, 1, 3500, 1),
+  (2, 1, 2, 15000, 1),
+  (3, 1, 3, 50000, 1),
+  (4, 1, 4, 100000, 1),
+  (5, 2, 1, 3500, 1),
+  (6, 2, 2, 15000, 1),
+  (7, 2, 3, 50000, 1),
+  (8, 2, 4, 100000, 1),
+  (9, 2, 5, 150000, 1),
+  (10, 3, 1, 3500, 1),
+  (11, 3, 2, 15000, 1),
+  (12, 3, 3, 50000, 1),
+  (13, 3, 4, 100000, 1),
+  (14, 3, 5, 150000, 1),
+  (15, 4, 1, 3500, 1),
+  (16, 4, 2, 15000, 1),
+  (17, 4, 3, 50000, 1),
+  (18, 5, 1, 3500, 1),
+  (19, 5, 2, 15000, 1),
+  (20, 5, 3, 50000, 1),
+  (21, 5, 4, 100000, 1),
+  (22, 6, 7, 3500, 1),
+  (23, 6, 8, 15000, 1),
+  (24, 6, 9, 50000, 1),
+  (25, 6, 10, 100000, 1);
+
+INSERT INTO `su_dung_dich_vu` (`id`, `thang_nam`, `trang_thai`, `phong_ma_phong`, `ma_quan_ly`) VALUES
+  (1, '2026-09-01', 'hoatDong', 1, 1),
+  (2, '2026-10-01', 'hoatDong', 1, 1),
+  (3, '2026-11-01', 'hoatDong', 1, 1),
+  (4, '2026-12-01', 'hoatDong', 1, 1),
+  (5, '2026-09-01', 'hoatDong', 2, 1),
+  (6, '2026-10-01', 'hoatDong', 2, 1),
+  (7, '2026-11-01', 'hoatDong', 2, 1),
+  (8, '2026-11-01', 'hoatDong', 3, 1),
+  (9, '2026-10-01', 'hoatDong', 4, 1),
+  (10, '2026-11-01', 'hoatDong', 4, 1),
+  (11, '2026-08-01', 'hoatDong', 6, 1),
+  (12, '2026-09-01', 'hoatDong', 6, 1),
+  (13, '2026-10-01', 'hoatDong', 6, 1),
+  (14, '2026-10-01', 'hoatDong', 9, 2),
+  (15, '2026-11-01', 'hoatDong', 9, 2);
+
+INSERT INTO `su_dung_dich_vu_chi_tiet` (`id`, `id_su_dung_dich_vu`, `ma_dich_vu`, `so_luong`, `chi_so_cu`, `chi_so_moi`, `he_so`) VALUES
+  (1, 1, 1, NULL, 1200, 1285, 1),
+  (2, 1, 2, NULL, 340, 346, 1),
+  (3, 2, 1, NULL, 1285, 1427, 1),
+  (4, 2, 2, NULL, 346, 355, 1),
+  (5, 3, 1, NULL, 1427, 1583, 1),
+  (6, 3, 2, NULL, 355, 365, 1),
+  (7, 4, 1, NULL, 1583, 1643, 1),
+  (8, 4, 2, NULL, 365, 369, 1),
+  (9, 5, 1, NULL, 2310, 2490, 1),
+  (10, 5, 2, NULL, 512, 526, 1),
+  (11, 6, 1, NULL, 2490, 2665, 1),
+  (12, 6, 2, NULL, 526, 539, 1),
+  (13, 7, 1, NULL, 2665, 2855, 1),
+  (14, 7, 2, NULL, 539, 554, 1),
+  (15, 8, 1, NULL, 860, 980, 1),
+  (16, 8, 2, NULL, 120, 131, 1),
+  (17, 9, 1, NULL, 3050, 3148, 1),
+  (18, 9, 2, NULL, 701, 708, 1),
+  (19, 10, 1, NULL, 3148, 3258, 1),
+  (20, 10, 2, NULL, 708, 716, 1),
+  (21, 11, 1, NULL, 4100, 4230, 1),
+  (22, 11, 2, NULL, 905, 915, 1),
+  (23, 12, 1, NULL, 4230, 4355, 1),
+  (24, 12, 2, NULL, 915, 926, 1),
+  (25, 13, 1, NULL, 4355, 4495, 1),
+  (26, 13, 2, NULL, 926, 938, 1),
+  (27, 14, 7, NULL, 500, 600, 1),
+  (28, 14, 8, NULL, 60, 68, 1),
+  (29, 15, 7, NULL, 600, 705, 1),
+  (30, 15, 8, NULL, 68, 77, 1);
 
 INSERT INTO `hoa_don` (`ma_hoa_don`, `cap_nhat_lan_cuoi`, `nam`, `ngay_tao`, `noi_dung`, `thang`, `tien_con_no`, `tien_dich_vu`, `tien_phong`, `tong_tien`, `trang_thai`, `ma_hop_dong_phong`) VALUES
   (1, '2026-10-06', 2026, '2026-10-02', 'Hoa don thang 9/2026', 9, 0, 492500, 2450000, 2942500, 'DA_THANH_TOAN', 1),
@@ -319,75 +485,75 @@ INSERT INTO `hoa_don` (`ma_hoa_don`, `cap_nhat_lan_cuoi`, `nam`, `ngay_tao`, `no
   (12, '2026-11-06', 2026, '2026-11-02', 'Hoa don thang 10/2026', 10, 0, 620000, 3000000, 3620000, 'DA_THANH_TOAN', 6),
   (13, '2026-12-06', 2026, '2026-12-02', 'Hoa don thang 11/2026', 11, 1852500, 652500, 3000000, 3652500, 'CON_NO', 6);
 
-INSERT INTO `chi_tiet_hoa_don` (`id`, `don_gia`, `he_so`, `so_luong`, `ten_dich_vu`, `thanh_tien`, `tien_thuc_te`, `ma_hoa_don`) VALUES
-  (1, 3500000, 0.70, 1, 'Tiền phòng', 2450000, 2450000, 1),
-  (2, 15000, 1.00, 6, 'Tiền nước', 90000, 90000, 1),
-  (3, 3500, 1.00, 85, 'Tiền điện', 297500, 297500, 1),
-  (4, 50000, 0.70, 1, 'Tiền rác', 35000, 50000, 1),
-  (5, 100000, 0.70, 1, 'Tiền wifi', 70000, 100000, 1),
-  (6, 3500000, 1.00, 1, 'Tiền phòng', 3500000, 3500000, 2),
-  (7, 15000, 1.00, 9, 'Tiền nước', 135000, 135000, 2),
-  (8, 3500, 1.00, 142, 'Tiền điện', 497000, 497000, 2),
-  (9, 50000, 1.00, 1, 'Tiền rác', 50000, 50000, 2),
-  (10, 100000, 1.00, 1, 'Tiền wifi', 100000, 100000, 2),
-  (11, 3500000, 1.00, 1, 'Tiền phòng', 3500000, 3500000, 3),
-  (12, 15000, 1.00, 10, 'Tiền nước', 150000, 150000, 3),
-  (13, 3500, 1.00, 156, 'Tiền điện', 546000, 546000, 3),
-  (14, 50000, 1.00, 1, 'Tiền rác', 50000, 50000, 3),
-  (15, 100000, 1.00, 1, 'Tiền wifi', 100000, 100000, 3),
-  (16, 4200000, 1.00, 1, 'Tiền phòng', 4200000, 4200000, 4),
-  (17, 15000, 1.00, 14, 'Tiền nước', 210000, 210000, 4),
-  (18, 3500, 1.00, 180, 'Tiền điện', 630000, 630000, 4),
-  (19, 50000, 1.00, 1, 'Tiền rác', 50000, 50000, 4),
-  (20, 100000, 1.00, 1, 'Tiền wifi', 100000, 100000, 4),
-  (21, 150000, 1.00, 1, 'Tiền Cáp', 150000, 150000, 4),
-  (22, 4200000, 1.00, 1, 'Tiền phòng', 4200000, 4200000, 5),
-  (23, 15000, 1.00, 13, 'Tiền nước', 195000, 195000, 5),
-  (24, 3500, 1.00, 175, 'Tiền điện', 612500, 612500, 5),
-  (25, 50000, 1.00, 1, 'Tiền rác', 50000, 50000, 5),
-  (26, 100000, 1.00, 1, 'Tiền wifi', 100000, 100000, 5),
-  (27, 150000, 1.00, 1, 'Tiền Cáp', 150000, 150000, 5),
-  (28, 4200000, 1.00, 1, 'Tiền phòng', 4200000, 4200000, 6),
-  (29, 15000, 1.00, 15, 'Tiền nước', 225000, 225000, 6),
-  (30, 3500, 1.00, 190, 'Tiền điện', 665000, 665000, 6),
-  (31, 50000, 1.00, 1, 'Tiền rác', 50000, 50000, 6),
-  (32, 100000, 1.00, 1, 'Tiền wifi', 100000, 100000, 6),
-  (33, 150000, 1.00, 1, 'Tiền Cáp', 150000, 150000, 6),
-  (34, 5000000, 0.53, 1, 'Tiền phòng', 2666667, 2666667, 7),
-  (35, 15000, 1.00, 11, 'Tiền nước', 165000, 165000, 7),
-  (36, 3500, 1.00, 120, 'Tiền điện', 420000, 420000, 7),
-  (37, 50000, 0.53, 1, 'Tiền rác', 26667, 50000, 7),
-  (38, 100000, 0.53, 1, 'Tiền wifi', 53333, 100000, 7),
-  (39, 150000, 0.53, 1, 'Tiền Cáp', 80000, 150000, 7),
-  (40, 3200000, 1.00, 1, 'Tiền phòng', 3200000, 3200000, 8),
-  (41, 15000, 1.00, 7, 'Tiền nước', 105000, 105000, 8),
-  (42, 3500, 1.00, 98, 'Tiền điện', 343000, 343000, 8),
-  (43, 50000, 1.00, 1, 'Tiền rác', 50000, 50000, 8),
-  (44, 4000000, 1.00, 1, 'Tiền phòng', 4000000, 4000000, 9),
-  (45, 15000, 1.00, 10, 'Tiền nước', 150000, 150000, 9),
-  (46, 3500, 1.00, 130, 'Tiền điện', 455000, 455000, 9),
-  (47, 50000, 1.00, 1, 'Tiền rác', 50000, 50000, 9),
-  (48, 100000, 1.00, 1, 'Tiền wifi', 100000, 100000, 9),
-  (49, 4000000, 1.00, 1, 'Tiền phòng', 4000000, 4000000, 10),
-  (50, 15000, 1.00, 11, 'Tiền nước', 165000, 165000, 10),
-  (51, 3500, 1.00, 125, 'Tiền điện', 437500, 437500, 10),
-  (52, 50000, 1.00, 1, 'Tiền rác', 50000, 50000, 10),
-  (53, 100000, 1.00, 1, 'Tiền wifi', 100000, 100000, 10),
-  (54, 4000000, 1.00, 1, 'Tiền phòng', 4000000, 4000000, 11),
-  (55, 15000, 1.00, 12, 'Tiền nước', 180000, 180000, 11),
-  (56, 3500, 1.00, 140, 'Tiền điện', 490000, 490000, 11),
-  (57, 50000, 1.00, 1, 'Tiền rác', 50000, 50000, 11),
-  (58, 100000, 1.00, 1, 'Tiền wifi', 100000, 100000, 11),
-  (59, 3000000, 1.00, 1, 'Tiền phòng', 3000000, 3000000, 12),
-  (60, 15000, 1.00, 8, 'Tiền nước', 120000, 120000, 12),
-  (61, 3500, 1.00, 100, 'Tiền điện', 350000, 350000, 12),
-  (62, 50000, 1.00, 1, 'Tiền rác', 50000, 50000, 12),
-  (63, 100000, 1.00, 1, 'Tiền wifi', 100000, 100000, 12),
-  (64, 3000000, 1.00, 1, 'Tiền phòng', 3000000, 3000000, 13),
-  (65, 15000, 1.00, 9, 'Tiền nước', 135000, 135000, 13),
-  (66, 3500, 1.00, 105, 'Tiền điện', 367500, 367500, 13),
-  (67, 50000, 1.00, 1, 'Tiền rác', 50000, 50000, 13),
-  (68, 100000, 1.00, 1, 'Tiền wifi', 100000, 100000, 13);
+INSERT INTO `chi_tiet_hoa_don` (`id`, `don_gia`, `he_so`, `so_luong`, `ten_dich_vu`, `thanh_tien`, `tien_thuc_te`, `ma_dich_vu`, `don_vi_tinh`, `ma_hoa_don`) VALUES
+  (1, 3500000, 0.70, 1, 'Tiền phòng', 2450000, 2450000, NULL, 'tháng', 1),
+  (2, 15000, 1.00, 6, 'Tiền nước', 90000, 90000, 2, 'm³', 1),
+  (3, 3500, 1.00, 85, 'Tiền điện', 297500, 297500, 1, 'kWh', 1),
+  (4, 50000, 0.70, 1, 'Tiền rác', 35000, 50000, 3, 'tháng', 1),
+  (5, 100000, 0.70, 1, 'Tiền wifi', 70000, 100000, 4, 'tháng', 1),
+  (6, 3500000, 1.00, 1, 'Tiền phòng', 3500000, 3500000, NULL, 'tháng', 2),
+  (7, 15000, 1.00, 9, 'Tiền nước', 135000, 135000, 2, 'm³', 2),
+  (8, 3500, 1.00, 142, 'Tiền điện', 497000, 497000, 1, 'kWh', 2),
+  (9, 50000, 1.00, 1, 'Tiền rác', 50000, 50000, 3, 'tháng', 2),
+  (10, 100000, 1.00, 1, 'Tiền wifi', 100000, 100000, 4, 'tháng', 2),
+  (11, 3500000, 1.00, 1, 'Tiền phòng', 3500000, 3500000, NULL, 'tháng', 3),
+  (12, 15000, 1.00, 10, 'Tiền nước', 150000, 150000, 2, 'm³', 3),
+  (13, 3500, 1.00, 156, 'Tiền điện', 546000, 546000, 1, 'kWh', 3),
+  (14, 50000, 1.00, 1, 'Tiền rác', 50000, 50000, 3, 'tháng', 3),
+  (15, 100000, 1.00, 1, 'Tiền wifi', 100000, 100000, 4, 'tháng', 3),
+  (16, 4200000, 1.00, 1, 'Tiền phòng', 4200000, 4200000, NULL, 'tháng', 4),
+  (17, 15000, 1.00, 14, 'Tiền nước', 210000, 210000, 2, 'm³', 4),
+  (18, 3500, 1.00, 180, 'Tiền điện', 630000, 630000, 1, 'kWh', 4),
+  (19, 50000, 1.00, 1, 'Tiền rác', 50000, 50000, 3, 'tháng', 4),
+  (20, 100000, 1.00, 1, 'Tiền wifi', 100000, 100000, 4, 'tháng', 4),
+  (21, 150000, 1.00, 1, 'Tiền Cáp', 150000, 150000, 5, 'tháng', 4),
+  (22, 4200000, 1.00, 1, 'Tiền phòng', 4200000, 4200000, NULL, 'tháng', 5),
+  (23, 15000, 1.00, 13, 'Tiền nước', 195000, 195000, 2, 'm³', 5),
+  (24, 3500, 1.00, 175, 'Tiền điện', 612500, 612500, 1, 'kWh', 5),
+  (25, 50000, 1.00, 1, 'Tiền rác', 50000, 50000, 3, 'tháng', 5),
+  (26, 100000, 1.00, 1, 'Tiền wifi', 100000, 100000, 4, 'tháng', 5),
+  (27, 150000, 1.00, 1, 'Tiền Cáp', 150000, 150000, 5, 'tháng', 5),
+  (28, 4200000, 1.00, 1, 'Tiền phòng', 4200000, 4200000, NULL, 'tháng', 6),
+  (29, 15000, 1.00, 15, 'Tiền nước', 225000, 225000, 2, 'm³', 6),
+  (30, 3500, 1.00, 190, 'Tiền điện', 665000, 665000, 1, 'kWh', 6),
+  (31, 50000, 1.00, 1, 'Tiền rác', 50000, 50000, 3, 'tháng', 6),
+  (32, 100000, 1.00, 1, 'Tiền wifi', 100000, 100000, 4, 'tháng', 6),
+  (33, 150000, 1.00, 1, 'Tiền Cáp', 150000, 150000, 5, 'tháng', 6),
+  (34, 5000000, 0.53, 1, 'Tiền phòng', 2666667, 2666667, NULL, 'tháng', 7),
+  (35, 15000, 1.00, 11, 'Tiền nước', 165000, 165000, 2, 'm³', 7),
+  (36, 3500, 1.00, 120, 'Tiền điện', 420000, 420000, 1, 'kWh', 7),
+  (37, 50000, 0.53, 1, 'Tiền rác', 26667, 50000, 3, 'tháng', 7),
+  (38, 100000, 0.53, 1, 'Tiền wifi', 53333, 100000, 4, 'tháng', 7),
+  (39, 150000, 0.53, 1, 'Tiền Cáp', 80000, 150000, 5, 'tháng', 7),
+  (40, 3200000, 1.00, 1, 'Tiền phòng', 3200000, 3200000, NULL, 'tháng', 8),
+  (41, 15000, 1.00, 7, 'Tiền nước', 105000, 105000, 2, 'm³', 8),
+  (42, 3500, 1.00, 98, 'Tiền điện', 343000, 343000, 1, 'kWh', 8),
+  (43, 50000, 1.00, 1, 'Tiền rác', 50000, 50000, 3, 'tháng', 8),
+  (44, 4000000, 1.00, 1, 'Tiền phòng', 4000000, 4000000, NULL, 'tháng', 9),
+  (45, 15000, 1.00, 10, 'Tiền nước', 150000, 150000, 2, 'm³', 9),
+  (46, 3500, 1.00, 130, 'Tiền điện', 455000, 455000, 1, 'kWh', 9),
+  (47, 50000, 1.00, 1, 'Tiền rác', 50000, 50000, 3, 'tháng', 9),
+  (48, 100000, 1.00, 1, 'Tiền wifi', 100000, 100000, 4, 'tháng', 9),
+  (49, 4000000, 1.00, 1, 'Tiền phòng', 4000000, 4000000, NULL, 'tháng', 10),
+  (50, 15000, 1.00, 11, 'Tiền nước', 165000, 165000, 2, 'm³', 10),
+  (51, 3500, 1.00, 125, 'Tiền điện', 437500, 437500, 1, 'kWh', 10),
+  (52, 50000, 1.00, 1, 'Tiền rác', 50000, 50000, 3, 'tháng', 10),
+  (53, 100000, 1.00, 1, 'Tiền wifi', 100000, 100000, 4, 'tháng', 10),
+  (54, 4000000, 1.00, 1, 'Tiền phòng', 4000000, 4000000, NULL, 'tháng', 11),
+  (55, 15000, 1.00, 12, 'Tiền nước', 180000, 180000, 2, 'm³', 11),
+  (56, 3500, 1.00, 140, 'Tiền điện', 490000, 490000, 1, 'kWh', 11),
+  (57, 50000, 1.00, 1, 'Tiền rác', 50000, 50000, 3, 'tháng', 11),
+  (58, 100000, 1.00, 1, 'Tiền wifi', 100000, 100000, 4, 'tháng', 11),
+  (59, 3000000, 1.00, 1, 'Tiền phòng', 3000000, 3000000, NULL, 'tháng', 12),
+  (60, 15000, 1.00, 8, 'Tiền nước', 120000, 120000, 8, 'm³', 12),
+  (61, 3500, 1.00, 100, 'Tiền điện', 350000, 350000, 7, 'kWh', 12),
+  (62, 50000, 1.00, 1, 'Tiền rác', 50000, 50000, 9, 'tháng', 12),
+  (63, 100000, 1.00, 1, 'Tiền wifi', 100000, 100000, 10, 'tháng', 12),
+  (64, 3000000, 1.00, 1, 'Tiền phòng', 3000000, 3000000, NULL, 'tháng', 13),
+  (65, 15000, 1.00, 9, 'Tiền nước', 135000, 135000, 8, 'm³', 13),
+  (66, 3500, 1.00, 105, 'Tiền điện', 367500, 367500, 7, 'kWh', 13),
+  (67, 50000, 1.00, 1, 'Tiền rác', 50000, 50000, 9, 'tháng', 13),
+  (68, 100000, 1.00, 1, 'Tiền wifi', 100000, 100000, 10, 'tháng', 13);
 
 INSERT INTO `phieu_thu` (`ma_phieu_thu`, `ma_hoa_don`, `ma_khach`, `so_tien_thu`, `con_no`, `noi_dung_thu`, `ghi_chu`, `ngay_thu`, `cap_nhat_lan_cuoi`, `trang_thai`) VALUES
   (1, 1, 1, 2942500, 0, 'Thu tiền phòng và dịch vụ của Hoa don thang 9/2026', 'Chuyển khoản', '2026-10-06', '2026-10-06', 'hoatDong'),
