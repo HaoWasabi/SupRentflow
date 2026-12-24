@@ -26,15 +26,33 @@ export default function ReceiptDetailDialog({
 }: ReceiptDetailDialogProps) {
     const { language } = useLanguageStore()
 
-    // Format date with time
-    const formatDateTime = (dateString: string) => {
-        const date = new Date(dateString)
-        return date.toLocaleString(language === "vi" ? "vi-VN" : "en-US")
+    const locale = language === "vi" ? "vi-VN" : "en-US"
+    const emptyValue = language === "vi" ? "Chưa có" : "N/A"
+
+    // Backend trả ngày dạng "YYYY-MM-DD" (không có giờ). `new Date("YYYY-MM-DD")`
+    // được hiểu là UTC nên có thể lệch một ngày tùy múi giờ, và một số trình duyệt
+    // (Safari) không parse được dạng "YYYY-MM-DD HH:mm:ss". Tự tách chuỗi để tạo
+    // ngày theo giờ địa phương, cách làm này cho kết quả như nhau trên mọi nền tảng.
+    const formatDate = (value?: string | null) => {
+        if (!value) return emptyValue
+        const match = /^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2})(?::(\d{2}))?)?/.exec(value)
+        if (!match) return value
+        const [, y, m, d, hh, mm, ss] = match
+        const date = new Date(Number(y), Number(m) - 1, Number(d), Number(hh ?? 0), Number(mm ?? 0), Number(ss ?? 0))
+        if (Number.isNaN(date.getTime())) return value
+        return hh
+            ? date.toLocaleString(locale)
+            : date.toLocaleDateString(locale, { day: "2-digit", month: "2-digit", year: "numeric" })
+    }
+
+    const formatMoney = (value: unknown) => {
+        const amount = Number(value ?? 0)
+        return `${(Number.isFinite(amount) ? amount : 0).toLocaleString("vi-VN")} ₫`
     }
 
     // Get status info
-    const getStatusInfo = (status: string) => {
-        switch (status.toLowerCase()) {
+    const getStatusInfo = (status?: string | null) => {
+        switch ((status ?? "").toLowerCase()) {
             case "da_xoa":
             case "cancelled":
                 return {
@@ -53,7 +71,7 @@ export default function ReceiptDetailDialog({
 
     return (
         <Dialog open={open} onOpenChange={onOpenChange}>
-            <DialogContent className="min-w-2xl bg-gradient-to-br from-white via-slate-50/30 to-blue-50/20 backdrop-blur-sm border-0 shadow-2xl">
+            <DialogContent className="w-[calc(100vw-2rem)] max-w-2xl sm:max-w-2xl max-h-[90vh] overflow-y-auto bg-gradient-to-br from-white via-slate-50/30 to-blue-50/20 backdrop-blur-sm border-0 shadow-2xl">
                 <DialogHeader className="pb-6">
                     <DialogTitle className="text-2xl font-bold flex items-center gap-3 bg-gradient-to-r from-blue-600 to-indigo-600 bg-clip-text text-transparent">
                         <div className="h-10 w-10 bg-gradient-to-br from-blue-500 to-indigo-600 rounded-xl flex items-center justify-center shadow-lg">
@@ -65,14 +83,14 @@ export default function ReceiptDetailDialog({
 
                 <div className="space-y-4">
                     {/* Header with Receipt ID and Status */}
-                    <div className="flex items-center justify-between">
+                    <div className="flex flex-wrap items-center justify-between gap-3">
                         <div>
                             <h3 className="text-xl font-bold text-gray-900">
                                 {language === "vi" ? "Phiếu thu" : "Receipt"} #{receipt.maPhieuThu}
                             </h3>
                             <p className="text-gray-600 flex items-center gap-1 mt-1">
                                 <Calendar className="h-4 w-4" />
-                                {formatDateTime(receipt.ngayThu)}
+                                {formatDate(receipt.ngayThu)}
                             </p>
                         </div>
                         <Badge className={`text-sm font-semibold ${statusInfo.color} border-0`}>
@@ -88,8 +106,8 @@ export default function ReceiptDetailDialog({
                                 {language === "vi" ? "Số tiền đã thu" : "Amount Collected"}
                             </span>
                         </div>
-                        <p className="text-4xl font-bold text-green-700">
-                            {receipt.soTienThu.toLocaleString("vi-VN")}₫
+                        <p className="text-3xl sm:text-4xl font-bold text-green-700 break-words">
+                            {formatMoney(receipt.soTienThu)}
                         </p>
                     </div>
 
@@ -110,7 +128,7 @@ export default function ReceiptDetailDialog({
                                     <span className="text-sm text-blue-600 font-medium">
                                         {language === "vi" ? "Mã hóa đơn:" : "Invoice ID:"}
                                     </span>
-                                    <p className="text-lg font-bold text-blue-800">#{receipt.maHoaDon}</p>
+                                    <p className="text-lg font-bold text-blue-800">{receipt.maHoaDon != null ? `#${receipt.maHoaDon}` : emptyValue}</p>
                                 </div>
                             </div>
                         </div>
@@ -130,7 +148,7 @@ export default function ReceiptDetailDialog({
                                     <span className="text-sm text-purple-600 font-medium">
                                         {language === "vi" ? "Mã khách thuê:" : "Tenant ID:"}
                                     </span>
-                                    <p className="text-lg font-bold text-purple-800">#{receipt.maKhachThue}</p>
+                                    <p className="text-lg font-bold text-purple-800">{receipt.maKhachThue != null ? `#${receipt.maKhachThue}` : emptyValue}</p>
                                 </div>
                             </div>
                         </div>
@@ -142,7 +160,7 @@ export default function ReceiptDetailDialog({
                             <h4 className="font-semibold text-gray-700 mb-3">
                                 {language === "vi" ? "Ghi chú" : "Notes"}
                             </h4>
-                            <p className="text-gray-600 leading-relaxed">{receipt.ghiChu}</p>
+                            <p className="text-gray-600 leading-relaxed whitespace-pre-wrap break-words">{receipt.ghiChu}</p>
                         </div>
                     )}
 
@@ -158,7 +176,7 @@ export default function ReceiptDetailDialog({
                                     {language === "vi" ? "Ngày thu:" : "Collection Date:"}
                                 </span>
                                 <p className="font-semibold text-gray-800">
-                                    {formatDateTime(receipt.ngayThu)}
+                                    {formatDate(receipt.ngayThu)}
                                 </p>
                             </div>
                             <div>
@@ -166,7 +184,7 @@ export default function ReceiptDetailDialog({
                                     {language === "vi" ? "Cập nhật cuối:" : "Last Updated:"}
                                 </span>
                                 <p className="font-semibold text-gray-800">
-                                    {formatDateTime(receipt.capNhatLanCuoi)}
+                                    {formatDate(receipt.capNhatLanCuoi)}
                                 </p>
                             </div>
                         </div>

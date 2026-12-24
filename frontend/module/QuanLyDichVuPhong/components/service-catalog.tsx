@@ -13,9 +13,12 @@ import { Trash2 } from "lucide-react";
 import { createDichVuApi, deleteDichVuApi, getDichVuApi, setDichVuStatusApi, updateDichVuApi } from "../api/api-quan-ly-dich-vu-phong";
 import type { DichVuRequest, DichVuResponse, ServiceBillingKind } from "../types/dich-vu-types";
 
+// Đơn vị mặc định khi chọn kiểu tính "Cố định hàng tháng".
+const MONTHLY_UNIT = "tháng";
+
 const emptyForm: DichVuRequest = {
     tenDichVu: "",
-    donViTinh: "",
+    donViTinh: MONTHLY_UNIT,
     donGia: 0,
     kieuTinh: "CO_DINH",
 };
@@ -237,7 +240,20 @@ export default function ServiceCatalog() {
                                 id="service-kind"
                                 className="h-10 w-full rounded-md border bg-background px-3 text-sm"
                                 value={form.kieuTinh}
-                                onChange={(event) => setForm({ ...form, kieuTinh: event.target.value as ServiceBillingKind })}
+                                onChange={(event) => {
+                                    const kieuTinh = event.target.value as ServiceBillingKind;
+                                    setForm((prev) => {
+                                        const unit = prev.donViTinh.trim();
+                                        let donViTinh = prev.donViTinh;
+                                        if (kieuTinh === "CO_DINH") {
+                                            donViTinh = MONTHLY_UNIT;
+                                        } else if (unit === MONTHLY_UNIT) {
+                                            // Bỏ đơn vị "tháng" tự điền để người dùng nhập đơn vị phù hợp (kWh, m³, người...).
+                                            donViTinh = "";
+                                        }
+                                        return { ...prev, kieuTinh, donViTinh };
+                                    });
+                                }}
                             >
                                 <option value="CO_DINH">{vi ? "Cố định hàng tháng" : "Fixed monthly"}</option>
                                 <option value="SO_LUONG">{vi ? "Theo số lượng" : "By quantity"}</option>

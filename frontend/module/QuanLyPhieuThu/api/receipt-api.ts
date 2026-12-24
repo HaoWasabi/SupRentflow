@@ -355,28 +355,59 @@ export async function generateReconciliationReport(
     }
 }
 
+// Lấy tên file từ header Content-Disposition (hỗ trợ cả filename*=UTF-8'').
+function getFileNameFromDisposition(disposition: string | null, fallback: string): string {
+    if (!disposition) return fallback;
+    const encoded = /filename\*\s*=\s*(?:UTF-8'')?([^;]+)/i.exec(disposition);
+    if (encoded?.[1]) {
+        try {
+            return decodeURIComponent(encoded[1].trim().replace(/^"|"$/g, ""));
+        } catch {
+            // Bỏ qua và thử dạng filename="..." bên dưới
+        }
+    }
+    const plain = /filename\s*=\s*"?([^";]+)"?/i.exec(disposition);
+    return plain?.[1]?.trim() || fallback;
+}
+
+// Tải file theo cách chạy được trên Chrome, Edge, Firefox, Safari (macOS/iOS) và Android.
+function saveBlob(blob: Blob, fileName: string): void {
+    const url = window.URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = fileName;
+    link.rel = "noopener";
+    link.style.display = "none";
+    document.body.appendChild(link);
+    link.click();
+    // Safari và Firefox cần URL còn sống thêm một lúc sau click(), nếu thu hồi ngay
+    // thì việc tải có thể bị hủy hoặc tạo file rỗng.
+    window.setTimeout(() => {
+        link.remove();
+        window.URL.revokeObjectURL(url);
+    }, 1000);
+}
+
 // Print receipt (download)
 export async function printReceipt(id: number): Promise<ApiResponse<void>> {
     try {
+        // Request GET không có body nên không gửi Content-Type: application/json.
+        const { Authorization } = getAuthHeaders() as Record<string, string>;
         const response = await fetch(`${BASE_URL}/print/${id}`, {
             method: "GET",
-            headers: getAuthHeaders(),
+            headers: Authorization ? { Authorization } : undefined,
         });
 
         if (!response.ok) {
             throw new Error(`HTTP error! status: ${response.status}`);
         }
 
-        // Handle file download
         const blob = await response.blob();
-        const url = window.URL.createObjectURL(blob);
-        const link = document.createElement('a');
-        link.href = url;
-        link.setAttribute('download', `receipt_${id}.docx`);
-        document.body.appendChild(link);
-        link.click();
-        link.remove();
-        window.URL.revokeObjectURL(url);
+        const fileName = getFileNameFromDisposition(
+            response.headers.get("Content-Disposition"),
+            `PhieuThu_${id}.docx`,
+        );
+        saveBlob(blob, fileName);
 
         return {
             status: "success",

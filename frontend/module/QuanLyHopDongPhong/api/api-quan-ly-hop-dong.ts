@@ -808,30 +808,64 @@ export async function downloadContractPDF(id: number): Promise<{ status: string;
     }
 }
 
+export interface ContractDocxFile {
+    blob: Blob;
+    fileName: string;
+}
+
+// Lấy tên file từ header Content-Disposition (hỗ trợ cả filename*=UTF-8'').
+function fileNameFromDisposition(disposition: string | null, fallback: string): string {
+    if (!disposition) return fallback;
+    const encoded = /filename\*\s*=\s*(?:UTF-8'')?([^;]+)/i.exec(disposition);
+    if (encoded?.[1]) {
+        try {
+            return decodeURIComponent(encoded[1].trim().replace(/^"|"$/g, ""));
+        } catch {
+            // Thử dạng filename="..." bên dưới
+        }
+    }
+    const plain = /filename\s*=\s*"?([^";]+)"?/i.exec(disposition);
+    return plain?.[1]?.trim() || fallback;
+}
+
+// Lấy file DOCX của hợp đồng (dùng cho cả xem trước và tải về).
+export async function fetchContractDocx(id: number): Promise<ContractDocxFile> {
+    // Request GET không có body nên chỉ gửi Authorization.
+    const { Authorization } = getAuthHeaders() as Record<string, string>;
+    const response = await fetch(`${API_BASE_URL}/api/hop-dong-phong/${id}/professional-docx`, {
+        headers: Authorization ? { Authorization } : undefined,
+    });
+
+    if (!response.ok) {
+        throw new Error(`Failed to load contract DOCX: ${response.status} ${response.statusText}`);
+    }
+
+    const blob = await response.blob();
+    const fileName = fileNameFromDisposition(response.headers.get("Content-Disposition"), `contract_${id}.docx`);
+    return { blob, fileName };
+}
+
+// Lưu Blob thành file. Thu hồi URL sau một lúc vì Safari/Firefox có thể hủy tải nếu thu hồi ngay.
+export function saveContractDocx({ blob, fileName }: ContractDocxFile): void {
+    const url = window.URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = fileName;
+    a.rel = "noopener";
+    a.style.display = "none";
+    document.body.appendChild(a);
+    a.click();
+    window.setTimeout(() => {
+        a.remove();
+        window.URL.revokeObjectURL(url);
+    }, 1000);
+}
+
 // Download contract as professional DOCX
 export async function downloadContractDOCX(id: number): Promise<{ status: string; message: string }> {
     try {
-        const response = await fetch(`${API_BASE_URL}/api/hop-dong-phong/${id}/professional-docx`, {
-            headers: getAuthHeaders()
-        });
-        
-        if (!response.ok) {
-            return {
-                status: "error",
-                message: `Failed to download contract DOCX: ${response.status} ${response.statusText}`
-            };
-        }
-        
-        const blob = await response.blob();
-        const url = window.URL.createObjectURL(blob);
-        const a = document.createElement('a');
-        a.href = url;
-        a.download = `contract_${id}.docx`;
-        document.body.appendChild(a);
-        a.click();
-        window.URL.revokeObjectURL(url);
-        document.body.removeChild(a);
-        
+        saveContractDocx(await fetchContractDocx(id));
+
         return {
             status: "success",
             message: "DOCX downloaded successfully"

@@ -21,15 +21,18 @@ import {
 } from "@/components/ui/dropdown-menu"
 import { deleteContract, downloadContractDOCX } from "../api/api-quan-ly-hop-dong"
 import { useLanguageStore } from "@/zustand/language-tranlator"
-import { Calendar, DollarSign, Download, Edit, FileText, MoreHorizontal, Trash2, Users, CalendarDays } from "lucide-react"
-import { useCallback, useState } from "react"
+import { Calendar, DollarSign, Download, Edit, Eye, FileText, MoreHorizontal, Trash2, Users, CalendarDays } from "lucide-react"
+import { useCallback, useEffect, useState } from "react"
 import * as React from "react"
 import { useToast } from "@/hook/useToast"
 import { Toast } from "@/components/toast"
 import { useRouter } from "next/navigation"
 import ContractTenantManagement from "./contract-tenant-management"
 import ContractRenewalDialog from "./contract-renewal-dialog"
+import ContractDocxPreviewDialog from "./contract-docx-preview-dialog"
 import { ContractFormEditing } from "./contract-form-editing"
+import { getContractServices } from "../api/api-contract-services"
+import type { ContractService, ServiceBillingKind } from "@/module/QuanLyDichVuPhong/types/dich-vu-types"
 
 interface ContractComponentProps {
     contract: Contract;
@@ -46,6 +49,43 @@ export default function ContractCardComponent({ contract, onUpdate, onDelete }: 
     const [showDeleteDialog, setShowDeleteDialog] = useState(false)
     const [showTenantDialog, setShowTenantDialog] = useState(false)
     const [showRenewalDialog, setShowRenewalDialog] = useState(false)
+    const [showDocxPreview, setShowDocxPreview] = useState(false)
+    const [services, setServices] = useState<ContractService[]>([])
+    const [servicesLoading, setServicesLoading] = useState(true)
+    const [servicesError, setServicesError] = useState(false)
+
+    const contractId = Number(contract.maHopDongPhong)
+
+    // Dịch vụ hợp đồng lưu ở bảng riêng (có thể mở rộng), nên tải theo từng hợp đồng.
+    // Phụ thuộc vào `contract` để tải lại sau khi danh sách được làm mới (sửa, gia hạn...).
+    useEffect(() => {
+        if (!Number.isFinite(contractId) || contractId <= 0) {
+            setServices([])
+            setServicesLoading(false)
+            return
+        }
+        let active = true
+        setServicesLoading(true)
+        setServicesError(false)
+        getContractServices(contractId)
+            .then((data) => {
+                if (active) setServices((data ?? []).filter((service) => service.trangThai === "hoatDong"))
+            })
+            .catch((err) => {
+                console.error("Error loading contract services:", err)
+                if (active) setServicesError(true)
+            })
+            .finally(() => {
+                if (active) setServicesLoading(false)
+            })
+        return () => { active = false }
+    }, [contractId, contract])
+
+    const kindLabel = (kind: ServiceBillingKind) => ({
+        CO_DINH: language === "vi" ? "Cố định hàng tháng" : "Fixed monthly",
+        SO_LUONG: language === "vi" ? "Theo số lượng" : "By quantity",
+        CHI_SO: language === "vi" ? "Theo chỉ số" : "By meter reading",
+    })[kind] ?? kind
 
     const getStatusColor = useCallback((status?: string | null) => {
         switch (status) {
@@ -208,7 +248,20 @@ export default function ContractCardComponent({ contract, onUpdate, onDelete }: 
                                             <Users className="h-4 w-4 mr-2" />
                                             {language === "vi" ? "Quản lý khách thuê" : "Manage Tenants"}
                                         </DropdownMenuItem>
-                                        <DropdownMenuItem 
+                                        <DropdownMenuItem
+                                            onSelect={(e) => {
+                                                e.preventDefault();
+                                                if (!contract.maHopDongPhong) {
+                                                    showError(language === "vi" ? "Không thể xem: Thiếu ID hợp đồng" : "Cannot preview: missing contract ID")
+                                                    return
+                                                }
+                                                setShowDocxPreview(true);
+                                            }}
+                                        >
+                                            <Eye className="h-4 w-4 mr-2" />
+                                            {language === "vi" ? "Xem hợp đồng (DOCX)" : "Preview contract (DOCX)"}
+                                        </DropdownMenuItem>
+                                        {/*<DropdownMenuItem 
                                             onClick={handleDownloadDOCX}
                                             disabled={isDownloading}
                                         >
@@ -217,7 +270,7 @@ export default function ContractCardComponent({ contract, onUpdate, onDelete }: 
                                                 ? (language === "vi" ? "Đang tải..." : "Downloading...") 
                                                 : (language === "vi" ? "Tải file DOCX" : "Download DOCX")
                                             }
-                                        </DropdownMenuItem>
+                                        </DropdownMenuItem>*/}
                                         <DropdownMenuItem 
                                             onClick={handleDeleteClick} 
                                             disabled={isDeleting}
@@ -267,34 +320,47 @@ export default function ContractCardComponent({ contract, onUpdate, onDelete }: 
                                 <div className="w-2 h-2 rounded-full bg-gradient-to-r from-blue-500 to-indigo-500"></div>
                                 <span className="text-sm font-semibold text-gray-700 uppercase tracking-wider">{language === "vi" ? "Dịch vụ bao gồm" : "Included Services"}</span>
                             </div>
-                            <div className="grid grid-cols-2 gap-3">
-                                {[
-                                    { labelVi: "Rác", labelEn: "Trash", value: contract.dvRac, icon: "🗑️" },
-                                    { labelVi: "Wifi", labelEn: "Wifi", value: contract.dvWifi, icon: "📶" },
-                                    { labelVi: "Cáp", labelEn: "Cable", value: contract.dvCap, icon: "📺" },
-                                    { labelVi: "Khác", labelEn: "Other", value: contract.dvKhac, icon: "⚡" },
-                                ].map((service, index) => (
-                                    <div key={index} className={`flex items-center gap-3 p-2 rounded-lg transition-all duration-200 ${
-                                        service.value 
-                                            ? "bg-gradient-to-r from-green-100 to-emerald-50 border border-green-200" 
-                                            : "bg-gray-100 border border-gray-200 opacity-60"
-                                    }`}>
-                                        <span className="text-lg">{service.icon}</span>
-                                        <div className={`w-4 h-4 rounded-full border-2 flex items-center justify-center ${
-                                            service.value 
-                                                ? "bg-gradient-to-r from-green-500 to-emerald-500 border-green-500" 
-                                                : "bg-gray-200 border-gray-300"
-                                        }`}>
-                                            {service.value && <div className="w-2 h-2 rounded-full bg-white"></div>}
-                                        </div>
-                                        <span className={`text-sm font-medium ${
-                                            service.value ? "text-gray-700" : "text-gray-500"
-                                        }`}>
-                                            {language === "vi" ? service.labelVi : service.labelEn}
-                                        </span>
-                                    </div>
-                                ))}
-                            </div>
+                            {servicesLoading ? (
+                                <p className="text-sm text-gray-500">{language === "vi" ? "Đang tải dịch vụ..." : "Loading services..."}</p>
+                            ) : servicesError ? (
+                                <p className="text-sm text-red-600">{language === "vi" ? "Không thể tải dịch vụ của hợp đồng." : "Could not load contract services."}</p>
+                            ) : services.length === 0 ? (
+                                <p className="text-sm text-gray-500">{language === "vi" ? "Hợp đồng chưa có dịch vụ nào." : "No services in this contract."}</p>
+                            ) : (
+                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                                    {services.map((service) => {
+                                        const price = Number(service.donGiaThoaThuan ?? 0)
+                                        const inactive = service.trangThaiDichVu !== "hoatDong"
+                                        return (
+                                            <div
+                                                key={service.maDichVu}
+                                                className="flex items-start gap-3 p-3 rounded-lg bg-gradient-to-r from-green-100 to-emerald-50 border border-green-200"
+                                            >
+                                                <div className="mt-1 w-4 h-4 shrink-0 rounded-full bg-gradient-to-r from-green-500 to-emerald-500 flex items-center justify-center">
+                                                    <div className="w-2 h-2 rounded-full bg-white"></div>
+                                                </div>
+                                                <div className="min-w-0">
+                                                    <p className="text-sm font-semibold text-gray-800 break-words">
+                                                        {service.tenDichVu}
+                                                        {inactive && (
+                                                            <span className="ml-2 text-xs font-medium text-amber-700">
+                                                                ({language === "vi" ? "Đã ngừng" : "Inactive"})
+                                                            </span>
+                                                        )}
+                                                    </p>
+                                                    <p className="text-xs text-gray-600">
+                                                        {(Number.isFinite(price) ? price : 0).toLocaleString("vi-VN")} ₫ / {service.donViTinh}
+                                                        {service.kieuTinh === "SO_LUONG" && service.soLuongMacDinh != null
+                                                            ? ` × ${Number(service.soLuongMacDinh).toLocaleString("vi-VN")}`
+                                                            : ""}
+                                                    </p>
+                                                    <p className="text-xs text-gray-500">{kindLabel(service.kieuTinh)}</p>
+                                                </div>
+                                            </div>
+                                        )
+                                    })}
+                                </div>
+                            )}
                         </div>
 
 
@@ -354,6 +420,15 @@ export default function ContractCardComponent({ contract, onUpdate, onDelete }: 
                 onOpenChange={setShowRenewalDialog}
                 onUpdate={onUpdate}
             />
+
+            {showDocxPreview && (
+                <ContractDocxPreviewDialog
+                    contractId={contractId}
+                    open={showDocxPreview}
+                    onOpenChange={setShowDocxPreview}
+                    onDownloaded={() => showSuccess(language === "vi" ? "Tải file DOCX thành công" : "DOCX downloaded successfully")}
+                />
+            )}
             
             {toast && <Toast message={toast.message} type={toast.type} duration={toast.duration} onClose={removeToast} />}
         </>

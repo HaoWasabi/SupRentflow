@@ -55,7 +55,7 @@ fn fmt_opt_date(d: Option<NaiveDate>) -> String {
 }
 
 // ============================================================================
-// Hợp đồng thuê nhà
+// Hợp đồng thuê phòng
 // ============================================================================
 
 #[derive(Debug, Clone, Default)]
@@ -112,7 +112,7 @@ fn person_block(mut doc: Docx, title: &str, p: &PersonInfo) -> Docx {
     doc
 }
 
-/// Hợp đồng thuê nhà theo mẫu chuẩn (giống `HopDongExporter.exportHopDongToBytes`).
+/// Hợp đồng thuê phòng theo mẫu chuẩn (giống `HopDongExporter.exportHopDongToBytes`).
 pub fn contract_docx(d: &ContractDocData) -> Result<Vec<u8>, String> {
     let ngay_ky = d
         .ngay_ky
@@ -127,7 +127,7 @@ pub fn contract_docx(d: &ContractDocData) -> Result<Vec<u8>, String> {
                 .add_run(run("Độc lập – Tự do – Hạnh phúc", 13, true).underline("single")),
         )
         .add_paragraph(empty(300))
-        .add_paragraph(centered("HỢP ĐỒNG THUÊ NHÀ", 16, true))
+        .add_paragraph(centered("HỢP ĐỒNG THUÊ PHÒNG", 16, true))
         .add_paragraph(empty(300))
         .add_paragraph(line(&format!("Hôm nay {ngay_ky}."), 12, false))
         .add_paragraph(line("Chúng tôi gồm:", 12, false))
@@ -147,7 +147,7 @@ pub fn contract_docx(d: &ContractDocData) -> Result<Vec<u8>, String> {
         .add_paragraph(empty(150))
         .add_paragraph(line(
             &format!(
-                "Bên A đồng ý cho bên B thuê nhà ở tại địa chỉ: {}.",
+                "Bên A đồng ý cho bên B thuê phòng ở tại địa chỉ: {}.",
                 d.dia_chi_phong
             ),
             12,
@@ -158,8 +158,8 @@ pub fn contract_docx(d: &ContractDocData) -> Result<Vec<u8>, String> {
             12,
             true,
         ))
-        .add_paragraph(line("Hình thức thanh toán: Tiền mặt", 12, false));
-
+        .add_paragraph(line("Hình thức thanh toán: ………………………", 12, false))
+        .add_paragraph(line("Các dịch vụ đi kèm:", 12, false));
     for service in &d.services {
         doc = doc.add_paragraph(line(
             &format!(
@@ -210,8 +210,8 @@ pub fn contract_docx(d: &ContractDocData) -> Result<Vec<u8>, String> {
         "- Bảo quản các trang thiết bị và cơ sở vật chất của bên A trang bị cho ban đầu (làm hỏng phải sửa, mất phải đền).",
         "- Không được tự ý sửa chữa, cải tạo cơ sở vật chất khi chưa được sự đồng ý của bên A.",
         "- Giữ gìn vệ sinh trong và ngoài khuôn viên của phòng trọ.",
-        "- Bên B phải chấp hành mọi quy định của pháp luật Nhà nước và quy định của địa phương.",
-        "- Nếu bên B cho khách ở qua đêm thì phải báo và được sự đồng ý của chủ nhà đồng thời phải chịu trách nhiệm về các hành vi vi phạm pháp luật của khách trong thời gian ở lại.",
+        "- Bên B phải chấp hành mọi quy định của pháp luật phòng nước và quy định của địa phương.",
+        "- Nếu bên B cho khách ở qua đêm thì phải báo và được sự đồng ý của chủ phòng đồng thời phải chịu trách nhiệm về các hành vi vi phạm pháp luật của khách trong thời gian ở lại.",
     ] {
         doc = doc.add_paragraph(line(text, 12, false));
     }
@@ -328,7 +328,7 @@ pub fn receipt_docx(d: &ReceiptDocData) -> Result<Vec<u8>, String> {
         .add_paragraph(
             Paragraph::new().align(AlignmentType::Both).add_run(
                 run(
-                    "Lưu ý: - Số tiền trên có thể bao gồm phí trọ, phí dịch vụ và tiền nợ theo quy định của nhà cung cấp. – \
+                    "Lưu ý: - Số tiền trên có thể bao gồm phí trọ, phí dịch vụ và tiền nợ theo quy định của phòng cung cấp. – \
                      Quý khách vui lòng kiểm tra và đóng phí đúng hạn để đảm bảo không bị đưa vào danh sách nợ xấu theo quy định.",
                     11,
                     false,
