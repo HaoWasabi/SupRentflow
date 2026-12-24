@@ -17,7 +17,8 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { useLanguageStore } from "@/zustand/language-tranlator"
 import { Edit, Plus } from "lucide-react"
 import ListOfRoomItems from "./list-of-room-items"
-import { Room } from "../types/room-types"
+import { EMPTY_ROOM_DETAILS, Room, RoomDetails } from "../types/room-types"
+import RoomDetailsFields from "./room-details-fields"
 import { ReactNode, useState } from "react"
 import { roomApi } from "../api/api-quan-ly-phong"
 import { useToast } from "@/hook/useToast"
@@ -71,7 +72,18 @@ export function RoomFormAsDialog({ children, room, onUpdate }: RoomFormAsDialogP
     const [roomStatus, setRoomStatus] = useState(room?.status || room?.roomStatus || "phongTrong");
     const [roomType, setRoomType] = useState(room?.typeOfRoom || "Phòng trống");
     const [validationErrors, setValidationErrors] = useState<RoomValidationErrors>({});
+    const [details, setDetails] = useState<RoomDetails>(room?.details ?? EMPTY_ROOM_DETAILS);
+    const [amenityIds, setAmenityIds] = useState<number[]>(room?.amenities.map((a) => a.maTienNghi) ?? []);
     const taikhoan = useTaiKhoanStore();
+
+    // Mở lại form thì lấy dữ liệu mới nhất của phòng (danh sách có thể đã được làm mới).
+    const resetFromRoom = () => {
+        setRoomStatus(room?.status || room?.roomStatus || "phongTrong");
+        setRoomType(room?.typeOfRoom || "Phòng trống");
+        setDetails(room?.details ?? EMPTY_ROOM_DETAILS);
+        setAmenityIds(room?.amenities.map((a) => a.maTienNghi) ?? []);
+        setValidationErrors({});
+    };
 
     const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
         e.preventDefault();
@@ -108,7 +120,9 @@ export function RoomFormAsDialog({ children, room, onUpdate }: RoomFormAsDialogP
                 soLuongKhachToiDa: parseInt(formData.get('max_tenants') as string) || 4,
                 trangThai: roomStatus, // Send as string - backend should handle enum conversion
                 vatDung: roomItemsString,
-                maQuanLy: taikhoan.taiKhoan?.maTaiKhoan as number // TODO: Get from current user context
+                maQuanLy: taikhoan.taiKhoan?.maTaiKhoan as number, // TODO: Get from current user context
+                chiTiet: details,
+                maTienNghis: amenityIds,
             };
 
 
@@ -155,6 +169,9 @@ export function RoomFormAsDialog({ children, room, onUpdate }: RoomFormAsDialogP
                     errorMessage = language === 'vi' 
                         ? 'Không thể cập nhật phòng. Vui lòng kiểm tra lại thông tin!' 
                         : 'Failed to update room. Please check your information!';
+                } else if (error.message.trim()) {
+                    // Thông báo kiểm tra dữ liệu từ backend (vd. link Google Map không hợp lệ)
+                    errorMessage = error.message;
                 }
             }
             
@@ -166,7 +183,7 @@ export function RoomFormAsDialog({ children, room, onUpdate }: RoomFormAsDialogP
     
     return (
         <Dialog open={open} onOpenChange={(newOpen) => {
-            console.log('Dialog open state changed to:', newOpen);
+            if (newOpen) resetFromRoom();
             setOpen(newOpen);
         }}>
             <DialogTrigger asChild>
@@ -460,6 +477,15 @@ export function RoomFormAsDialog({ children, room, onUpdate }: RoomFormAsDialogP
                                 <ListOfRoomItems room={room} disabled={roomType === 'Phòng trống'} />
                             </div>
                         </div>
+
+                        {/* Thông tin chi tiết, tiện nghi (V3) */}
+                        <RoomDetailsFields
+                            value={details}
+                            onChange={setDetails}
+                            amenityIds={amenityIds}
+                            onAmenityIdsChange={setAmenityIds}
+                            onError={showError}
+                        />
 
                         {/* Manager Information Section */}
                         <div className="bg-white rounded-xl p-4 border border-teal-100 shadow-sm">

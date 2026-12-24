@@ -1,5 +1,6 @@
 -- Script MySQL 8.0.16+ dựng schema mới và nạp dữ liệu demo.
--- CẢNH BÁO: script xóa toàn bộ dữ liệu trong 15 bảng nghiệp vụ bên dưới.
+-- CẢNH BÁO: script xóa toàn bộ dữ liệu trong 18 bảng nghiệp vụ bên dưới.
+-- CSDL V2 đang có dữ liệu: dùng migrations/v3_room_details.sql thay vì script này.
 -- Sao lưu trước: mysqldump -u root -p so_tro_online > backup.sql
 -- Tạo CSDL nếu chưa có: mysql -u root -p -e "CREATE DATABASE IF NOT EXISTS so_tro_online CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci"
 -- Chạy: mysql -u root -p so_tro_online < migrations/database.sql
@@ -33,6 +34,9 @@ DROP TABLE IF EXISTS `lich_su_gia_phong`;
 DROP TABLE IF EXISTS `lich_su_du_doan_gia`;
 DROP TABLE IF EXISTS `dich_vu`;
 DROP TABLE IF EXISTS `khach_thue`;
+DROP TABLE IF EXISTS `phong_hinh_anh`;
+DROP TABLE IF EXISTS `phong_tien_nghi`;
+DROP TABLE IF EXISTS `tien_nghi`;
 DROP TABLE IF EXISTS `phong`;
 DROP TABLE IF EXISTS `khoi_phuc_mat_khau`;
 DROP TABLE IF EXISTS `tai_khoan`;
@@ -78,8 +82,28 @@ CREATE TABLE `phong` (
   `vat_dung` varchar(255) DEFAULT NULL,
   `ma_quan_ly` int DEFAULT NULL,
   `so_luong_khach_toi_da` int DEFAULT NULL,
+  `vi_tri_tang` int DEFAULT NULL COMMENT '0 = tầng trệt, 1 = lầu 1, ...',
+  `so_luong_xe` int DEFAULT NULL,
+  `toilet` varchar(20) DEFAULT NULL COMMENT 'rieng | chung | khong',
+  `de_xe` varchar(20) DEFAULT NULL COMMENT 'rieng | chung | khong',
+  `san_phoi` varchar(20) DEFAULT NULL COMMENT 'rieng | chung | khong',
+  `khoa_cong` varchar(20) DEFAULT NULL COMMENT 'vanTay | theTu | chiaKhoa | khong',
+  `gio_giac` varchar(100) DEFAULT NULL,
+  `nuoi_thu_cung` tinyint(1) DEFAULT NULL,
+  `nhan_xe_dien` tinyint(1) DEFAULT NULL,
+  `chung_chu` tinyint(1) DEFAULT NULL,
+  `coc_giu_cho` decimal(38,2) DEFAULT NULL,
+  `hen_don_vao_ngay` int DEFAULT NULL COMMENT 'Số ngày tối đa giữ chỗ trước khi dọn vào',
+  `link_google_map` varchar(500) DEFAULT NULL,
+  `tien_ich_xung_quanh` text DEFAULT NULL,
+  `ghi_chu` text DEFAULT NULL,
   PRIMARY KEY (`ma_phong`),
   KEY `FK_phong_quan_ly` (`ma_quan_ly`),
+  KEY `IDX_phong_vi_tri_tang` (`ma_quan_ly`, `vi_tri_tang`),
+  CONSTRAINT `CK_phong_vi_tri_tang` CHECK (`vi_tri_tang` IS NULL OR `vi_tri_tang` BETWEEN 0 AND 200),
+  CONSTRAINT `CK_phong_so_luong_xe` CHECK (`so_luong_xe` IS NULL OR `so_luong_xe` >= 0),
+  CONSTRAINT `CK_phong_coc_giu_cho` CHECK (`coc_giu_cho` IS NULL OR `coc_giu_cho` >= 0),
+  CONSTRAINT `CK_phong_hen_don_vao` CHECK (`hen_don_vao_ngay` IS NULL OR `hen_don_vao_ngay` >= 0),
   CONSTRAINT `FK_phong_quan_ly` FOREIGN KEY (`ma_quan_ly`) REFERENCES `tai_khoan` (`ma_tai_khoan`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
@@ -325,6 +349,44 @@ CREATE TABLE `lich_su_gia_phong` (
     FOREIGN KEY (`ma_lich_su_du_doan_gia`) REFERENCES `lich_su_du_doan_gia` (`id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
+-- Danh mục tiện nghi: ma_quan_ly NULL = mặc định hệ thống, có giá trị = chủ trọ tự thêm.
+CREATE TABLE `tien_nghi` (
+  `ma_tien_nghi` int NOT NULL AUTO_INCREMENT,
+  `ten_tien_nghi` varchar(80) NOT NULL,
+  `ma_quan_ly` int DEFAULT NULL,
+  `thu_tu` int NOT NULL DEFAULT 0,
+  PRIMARY KEY (`ma_tien_nghi`),
+  UNIQUE KEY `UK_tien_nghi_quan_ly_ten` (`ma_quan_ly`, `ten_tien_nghi`),
+  CONSTRAINT `FK_tien_nghi_quan_ly`
+    FOREIGN KEY (`ma_quan_ly`) REFERENCES `tai_khoan` (`ma_tai_khoan`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+
+CREATE TABLE `phong_tien_nghi` (
+  `ma_phong` int NOT NULL,
+  `ma_tien_nghi` int NOT NULL,
+  PRIMARY KEY (`ma_phong`, `ma_tien_nghi`),
+  KEY `IDX_phong_tien_nghi_tien_nghi` (`ma_tien_nghi`),
+  CONSTRAINT `FK_phong_tien_nghi_phong`
+    FOREIGN KEY (`ma_phong`) REFERENCES `phong` (`ma_phong`),
+  CONSTRAINT `FK_phong_tien_nghi_tien_nghi`
+    FOREIGN KEY (`ma_tien_nghi`) REFERENCES `tien_nghi` (`ma_tien_nghi`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+
+-- Hình ảnh phòng: file nằm trên Cloudinary, bảng chỉ lưu URL và public_id (để xóa).
+CREATE TABLE `phong_hinh_anh` (
+  `ma_hinh_anh` int NOT NULL AUTO_INCREMENT,
+  `ma_phong` int NOT NULL,
+  `duong_dan` varchar(500) NOT NULL,
+  `public_id` varchar(255) NOT NULL,
+  `la_anh_dai_dien` tinyint(1) NOT NULL DEFAULT 0,
+  `thu_tu` int NOT NULL DEFAULT 0,
+  `ngay_tao` datetime(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+  PRIMARY KEY (`ma_hinh_anh`),
+  KEY `IDX_phong_hinh_anh_phong` (`ma_phong`, `la_anh_dai_dien`),
+  CONSTRAINT `FK_phong_hinh_anh_phong`
+    FOREIGN KEY (`ma_phong`) REFERENCES `phong` (`ma_phong`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+
 -- Demo rows
 START TRANSACTION;
 
@@ -358,6 +420,53 @@ INSERT INTO `phong` (`ma_phong`, `chieu_dai`, `chieu_rong`, `dia_chi`, `gia_thue
   (8, 8.0, 5.0, '12/3 Nguyễn Trãi, P. Bến Thành, Q.1', 6000000, 'Phòng gia đình', 'P302', 'phongTrong', '2 giường, bếp, ban công', 1, 4),
   (9, 5.0, 4.0, '88 Võ Văn Tần, P.6, Q.3', 3000000, 'Phòng đơn', 'A01', 'hoatDong', 'Giường, tủ', 2, 2),
   (10, 6.0, 4.0, '88 Võ Văn Tần, P.6, Q.3', 3800000, 'Phòng đôi', 'A02', 'phongTrong', 'Giường, tủ, máy lạnh', 2, 3);
+
+INSERT INTO `tien_nghi` (`ma_tien_nghi`, `ten_tien_nghi`, `ma_quan_ly`, `thu_tu`) VALUES
+  (1, 'Gác', NULL, 1),
+  (2, 'Cửa sổ', NULL, 2),
+  (3, 'Ban công', NULL, 3),
+  (4, 'Tủ lạnh', NULL, 4),
+  (5, 'Tivi', NULL, 5),
+  (6, 'Máy giặt', NULL, 6),
+  (7, 'Kệ bếp', NULL, 7),
+  (8, 'Bồn rửa chén', NULL, 8),
+  (9, 'Nước nóng', NULL, 9),
+  (10, 'Giường', NULL, 10),
+  (11, 'Nệm', NULL, 11),
+  (12, 'Tủ quần áo', NULL, 12),
+  (13, 'Máy lạnh', NULL, 13),
+  (14, 'Thang máy', NULL, 14),
+  (15, 'Giếng trời', NULL, 15),
+  (16, 'Bảo vệ', NULL, 16),
+  (17, 'Camera an ninh', NULL, 17),
+  (18, 'Wifi', NULL, 18),
+  (19, 'Chỗ để xe hơi', 1, 100);
+
+-- Chi tiết demo cho một số phòng của chủ trọ 1
+UPDATE `phong` SET `vi_tri_tang` = 1, `so_luong_xe` = 2, `toilet` = 'rieng', `de_xe` = 'chung', `san_phoi` = 'chung',
+  `khoa_cong` = 'vanTay', `gio_giac` = 'Tự do', `nuoi_thu_cung` = 0, `nhan_xe_dien` = 1, `chung_chu` = 0,
+  `coc_giu_cho` = 500000, `hen_don_vao_ngay` = 7,
+  `link_google_map` = 'https://maps.google.com/?q=12+Nguyen+Trai+Quan+1',
+  `tien_ich_xung_quanh` = 'Gần chợ Bến Thành (5 phút), siêu thị, trạm xe buýt.',
+  `ghi_chu` = 'Cọc 1 tháng, hợp đồng tối thiểu 6 tháng.'
+  WHERE `ma_phong` IN (1, 2, 3);
+UPDATE `phong` SET `vi_tri_tang` = 2, `so_luong_xe` = 1, `toilet` = 'rieng', `de_xe` = 'chung', `san_phoi` = 'chung',
+  `khoa_cong` = 'theTu', `gio_giac` = 'Đóng cổng 23h', `nuoi_thu_cung` = 1, `nhan_xe_dien` = 0, `chung_chu` = 0,
+  `coc_giu_cho` = 300000, `hen_don_vao_ngay` = 5
+  WHERE `ma_phong` IN (4, 5, 6);
+UPDATE `phong` SET `vi_tri_tang` = 3, `so_luong_xe` = 2, `toilet` = 'rieng', `de_xe` = 'chung', `san_phoi` = 'rieng',
+  `khoa_cong` = 'vanTay', `gio_giac` = 'Tự do', `nuoi_thu_cung` = 1, `nhan_xe_dien` = 1, `chung_chu` = 0
+  WHERE `ma_phong` IN (7, 8);
+UPDATE `phong` SET `vi_tri_tang` = 0, `so_luong_xe` = 1, `toilet` = 'chung', `de_xe` = 'chung', `san_phoi` = 'chung',
+  `khoa_cong` = 'chiaKhoa', `gio_giac` = 'Đóng cổng 22h', `nuoi_thu_cung` = 0, `nhan_xe_dien` = 0, `chung_chu` = 1
+  WHERE `ma_phong` IN (9, 10);
+
+INSERT INTO `phong_tien_nghi` (`ma_phong`, `ma_tien_nghi`) VALUES
+  (1, 2), (1, 4), (1, 10), (1, 11), (1, 12), (1, 13), (1, 18),
+  (2, 2), (2, 6), (2, 9), (2, 10), (2, 12), (2, 13), (2, 18),
+  (3, 1), (3, 3), (3, 7), (3, 8), (3, 9), (3, 10), (3, 12), (3, 13), (3, 18),
+  (5, 2), (5, 10), (5, 13), (8, 1), (8, 3), (8, 7), (8, 13), (8, 19),
+  (9, 10), (9, 12), (10, 10), (10, 13);
 
 INSERT INTO `khach_thue` (`ma_khach`, `ho_ten`, `ma_can_cuoc`, `dien_thoai`, `ngay_sinh`, `ngay_tao`, `thuong_tru`, `trang_thai`, `email`, `ma_nguoi_quan_ly`) VALUES
   (1, 'Phạm Minh Anh', '079201000101', '0931000101', '2000-05-14 00:00:00', '2026-06-01 09:00:00', 'Q. Bình Thạnh, TP.HCM', 'hoatDong', 'khach01@example.com', 1),

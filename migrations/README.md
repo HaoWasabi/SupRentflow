@@ -1,8 +1,34 @@
+# V3: thông tin chi tiết phòng, tiện nghi, hình ảnh
+
+## Thay đổi schema
+
+- Bảng `phong` thêm 15 cột chi tiết (đều cho phép `NULL` = chưa nhập): `vi_tri_tang` (0 = trệt), `so_luong_xe`, `toilet`, `de_xe`, `san_phoi` (`rieng`/`chung`/`khong`), `khoa_cong` (`vanTay`/`theTu`/`chiaKhoa`/`khong`), `gio_giac`, `nuoi_thu_cung`, `nhan_xe_dien`, `chung_chu`, `coc_giu_cho`, `hen_don_vao_ngay`, `link_google_map`, `tien_ich_xung_quanh`, `ghi_chu`.
+- Bảng mới `tien_nghi`: danh mục tiện nghi. `ma_quan_ly IS NULL` là 18 tiện nghi mặc định của hệ thống; chủ trọ có thể thêm tiện nghi riêng.
+- Bảng mới `phong_tien_nghi`: tiện nghi của từng phòng.
+- Bảng mới `phong_hinh_anh`: URL ảnh trên Cloudinary và `public_id` để xóa; mỗi phòng tối đa 10 ảnh, một ảnh đại diện.
+
+## Nâng cấp CSDL đang có dữ liệu (V2 → V3)
+
+Không chạy lại `database.sql` vì script đó xóa toàn bộ dữ liệu. Thay vào đó:
+
+```powershell
+mysqldump -u root -p so_tro_online > backup.sql
+mysql -u root -p so_tro_online < migrations/v3_room_details.sql
+```
+
+Script chỉ thêm cột/bảng và nạp 18 tiện nghi mặc định, không sửa dữ liệu cũ. Chạy lần hai sẽ báo lỗi ngay ở câu `ALTER` đầu tiên (`Duplicate check constraint name ...`) và dừng, dữ liệu không đổi.
+
+## Cấu hình Cloudinary
+
+Đặt `CLOUDINARY_URL=cloudinary://<api_key>:<api_secret>@<cloud_name>` trong `.env` (lấy ở Cloudinary Console > Dashboard). Chưa cấu hình thì API ảnh phòng trả HTTP 503, các chức năng khác vẫn chạy.
+
+---
+
 # V2: thay đổi và hướng dẫn database
 
 ## Nội dung đã thực hiện
 
-- `database.sql` là script duy nhất để dựng mới CSDL MySQL, gồm 15 bảng theo schema Rust và dữ liệu demo.
+- `database.sql` là script duy nhất để dựng mới CSDL MySQL, gồm 15 bảng theo schema Rust (V3: 18 bảng) và dữ liệu demo.
 - Danh mục dịch vụ được tách theo chủ trọ; dịch vụ hợp đồng lưu trong `hop_dong_dich_vu`, chỉ số/số lượng lưu trong `su_dung_dich_vu_chi_tiet`.
 - Backend Rust không còn đọc/ghi các cột dịch vụ và chỉ số cũ.
 - Trang đăng nhập đặt nút chính trước nút Google, giữ logo Google nhiều màu và đồng nhất placeholder email.

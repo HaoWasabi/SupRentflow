@@ -1,5 +1,12 @@
 import { API_ORIGIN } from "@/utils/api-config";
 import { authenticatedFetch, getAuthHeaders, getAuthToken } from '@/utils/auth-api';
+import type {
+  Amenity,
+  RoomDetailFilters,
+  RoomDetails,
+  RoomImage,
+  RoomResponse,
+} from '../types/room-types';
 
 // Get current manager ID from user session for SAAS support
 export const getCurrentManagerId = (): number | null => {
@@ -22,21 +29,8 @@ export const getCurrentManagerId = (): number | null => {
 
 const API_BASE_URL = `${API_ORIGIN}/api/rooms`;
 
-// Types for API responses
-export interface RoomResponse {
-  maPhong: number;
-  hoTenQuanLy: string;
-  maQuanLy: number;
-  tenPhong: string;
-  loaiPhong: string;
-  diaChi: string;
-  chieuDai: number;
-  chieuRong: number;
-  vatDung: string;
-  giaThueCoBan: number;
-  soLuongKhachToiDa: number;
-  trangThai: string;
-}
+// Kiểu response dùng chung với types/room-types.ts
+export type { RoomResponse } from '../types/room-types';
 
 export interface PagedResponse<T> {
   content: T[];
@@ -66,6 +60,35 @@ export interface RoomRequest {
   soLuongKhachToiDa: number;
   trangThai: string // Use union type for better type safety
   maQuanLy: number;
+  /** Không gửi thì backend giữ nguyên chi tiết đang có */
+  chiTiet?: RoomDetails;
+  /** Không gửi thì backend giữ nguyên; [] để bỏ hết tiện nghi */
+  maTienNghis?: number[];
+}
+
+// Đọc thông báo lỗi từ body `{ message, data }` của backend.
+async function readErrorMessage(response: Response, fallback: string): Promise<string> {
+    try {
+        const body = await response.json();
+        const message = typeof body?.message === 'string' ? body.message : '';
+        const data = typeof body?.data === 'string' ? body.data : '';
+        return message && message !== 'error' ? message : (data || fallback);
+    } catch {
+        return `${fallback}: ${response.status} ${response.statusText}`;
+    }
+}
+
+// Gắn các tham số lọc nâng cao vào query string.
+function appendDetailFilters(params: URLSearchParams, filters?: RoomDetailFilters) {
+    if (!filters) return;
+    if (filters.viTriTang != null) params.append('viTriTang', String(filters.viTriTang));
+    if (filters.soNguoi != null) params.append('soNguoi', String(filters.soNguoi));
+    if (filters.soXe != null) params.append('soXe', String(filters.soXe));
+    if (filters.toilet) params.append('toilet', filters.toilet);
+    if (filters.nuoiThuCung != null) params.append('nuoiThuCung', String(filters.nuoiThuCung));
+    if (filters.nhanXeDien != null) params.append('nhanXeDien', String(filters.nhanXeDien));
+    if (filters.chungChu != null) params.append('chungChu', String(filters.chungChu));
+    if (filters.tienNghi && filters.tienNghi.length > 0) params.append('tienNghi', filters.tienNghi.join(','));
 }
 
 // Room API functions
@@ -146,7 +169,7 @@ export const roomApi = {
             body: JSON.stringify(roomRequest),
         });
         if (!response.ok) {
-            throw new Error('Failed to create room');
+            throw new Error(await readErrorMessage(response, 'Failed to create room'));
         }
         return response.json();
     },
@@ -159,7 +182,7 @@ export const roomApi = {
         body: JSON.stringify(roomRequest),
         });
         if (!response.ok) {
-        throw new Error('Failed to update room');
+            throw new Error(await readErrorMessage(response, 'Failed to update room'));
         }
         return response.json();
     },
@@ -224,7 +247,8 @@ export const roomApi = {
         page: number = 0,
         size: number = 6,
         managerId?: number,
-        statusFilter?: string
+        statusFilter?: string,
+        detailFilters?: RoomDetailFilters
     ): Promise<ApiResponse<PagedResponse<RoomResponse>>> => {
         const params = new URLSearchParams();
         if (searchTerm && typeof searchTerm === 'string' && searchTerm.trim()) {
@@ -233,6 +257,7 @@ export const roomApi = {
         if (statusFilter && typeof statusFilter === 'string' && statusFilter.trim()) {
             params.append('status', statusFilter.trim());
         }
+        appendDetailFilters(params, detailFilters);
         params.append('page', page.toString());
         params.append('size', size.toString());
         
@@ -400,3 +425,106 @@ export const currentManagerRoomApi = {
     
     searchRoomsPaged: (searchTerm: string, page?: number, size?: number) => roomApi.searchRoomsPaged(searchTerm, page, size),
 };
+
+// ---------------------------------------------------------------------------
+// Danh mục tiện nghi
+// ---------------------------------------------------------------------------
+export const amenityApi = {
+    list: async (): Promise<Amenity[]> => {
+        const response = await authenticatedFetch(`${API_BASE_URL}/amenities`);
+        if (!response.ok) {
+            throw new Error(await readErrorMessage(response, 'Failed to fetch amenities'));
+        }
+        const body: ApiResponse<Amenity[]> = await response.json();
+        return body.data ?? [];
+    },
+
+    create: async (tenTienNghi: string): Promise<Amenity> => {
+        const response = await authenticatedFetch(`${API_BASE_URL}/amenities`, {
+            method: 'POST',
+            headers: getAuthHeaders(),
+            body: JSON.stringify({ tenTienNghi }),
+        });
+        if (!response.ok) {
+            throw new Error(await readErrorMessage(response, 'Failed to create amenity'));
+        }
+        const body: ApiResponse<Amenity> = await response.json();
+        return body.data;
+    },
+
+    remove: async (id: number): Promise<void> => {
+        const response = await authenticatedFetch(`${API_BASE_URL}/amenities/${id}`, {
+            method: 'DELETE',
+        });
+        if (!response.ok) {
+            throw new Error(await readErrorMessage(response, 'Failed to delete amenity'));
+        }
+    },
+};
+
+// ---------------------------------------------------------------------------
+// Hình ảnh phòng (Cloudinary)
+// ---------------------------------------------------------------------------
+export const ROOM_IMAGE_MAX_BYTES = 5 * 1024 * 1024;
+export const ROOM_IMAGE_MAX_COUNT = 10;
+export const ROOM_IMAGE_ACCEPT = 'image/jpeg,image/png,image/webp,image/gif';
+
+export const roomImageApi = {
+    list: async (roomId: number): Promise<RoomImage[]> => {
+        const response = await authenticatedFetch(`${API_BASE_URL}/${roomId}/images`);
+        if (!response.ok) {
+            throw new Error(await readErrorMessage(response, 'Failed to fetch room images'));
+        }
+        const body: ApiResponse<RoomImage[]> = await response.json();
+        return body.data ?? [];
+    },
+
+    // Gửi một ảnh mỗi lần để mỗi request nhỏ và báo lỗi được theo từng file.
+    upload: async (roomId: number, file: File): Promise<RoomImage[]> => {
+        const formData = new FormData();
+        formData.append('file', file);
+        // FormData: không đặt Content-Type để trình duyệt tự thêm boundary.
+        const token = getAuthToken();
+        const response = await fetch(`${API_BASE_URL}/${roomId}/images`, {
+            method: 'POST',
+            headers: token ? { Authorization: `Bearer ${token}` } : undefined,
+            body: formData,
+        });
+        if (!response.ok) {
+            throw new Error(await readErrorMessage(response, `Failed to upload ${file.name}`));
+        }
+        const body: ApiResponse<RoomImage[]> = await response.json();
+        return body.data ?? [];
+    },
+
+    remove: async (roomId: number, imageId: number): Promise<RoomImage[]> => {
+        const response = await authenticatedFetch(`${API_BASE_URL}/${roomId}/images/${imageId}`, {
+            method: 'DELETE',
+        });
+        if (!response.ok) {
+            throw new Error(await readErrorMessage(response, 'Failed to delete image'));
+        }
+        const body: ApiResponse<RoomImage[]> = await response.json();
+        return body.data ?? [];
+    },
+
+    setCover: async (roomId: number, imageId: number): Promise<RoomImage[]> => {
+        const response = await authenticatedFetch(`${API_BASE_URL}/${roomId}/images/${imageId}/cover`, {
+            method: 'PUT',
+        });
+        if (!response.ok) {
+            throw new Error(await readErrorMessage(response, 'Failed to set cover image'));
+        }
+        const body: ApiResponse<RoomImage[]> = await response.json();
+        return body.data ?? [];
+    },
+};
+
+// URL ảnh thu nhỏ của Cloudinary (cắt vừa khung, tự chọn định dạng/chất lượng).
+export function cloudinaryThumb(url: string, width: number, height: number): string {
+    const marker = '/image/upload/';
+    const index = url.indexOf(marker);
+    if (!url.includes('res.cloudinary.com') || index < 0) return url;
+    const transform = `c_fill,w_${width},h_${height},q_auto,f_auto/`;
+    return url.slice(0, index + marker.length) + transform + url.slice(index + marker.length);
+}

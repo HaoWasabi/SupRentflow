@@ -12,6 +12,8 @@ import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Sparkles } from "lucide-react";
 import { BulkRoomPriceRecommendationDialog } from "./bulk-room-price-recommendation-dialog";
+import RoomFilterPanel from "./room-filter-panel";
+import type { RoomDetailFilters } from "../types/room-types";
 
 const menu = [
     {
@@ -37,6 +39,7 @@ export default function RoomManagementLayout() {
     const [searchTerm, setSearchTerm] = useState("");
     const [statusFilter, setStatusFilter] = useState<string>("");
     const [priceAnalysisOpen, setPriceAnalysisOpen] = useState(false);
+    const [detailFilters, setDetailFilters] = useState<RoomDetailFilters>({});
 
     const handleSearchChange = (e: React.ChangeEvent<HTMLInputElement>) => {
         setSearchTerm(e.target.value);
@@ -98,12 +101,16 @@ export default function RoomManagementLayout() {
                             selectedFilter={statusFilter}
                         />
                     </div>
+                    <div className="mt-3">
+                        <RoomFilterPanel value={detailFilters} onChange={setDetailFilters} />
+                    </div>
                 </CardContent>
             </Card>
             
             <GridOfRoomCard 
                 searchTerm={searchTerm}
                 statusFilter={statusFilter}
+                detailFilters={detailFilters}
             />
         </div>
     )

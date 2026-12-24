@@ -4,7 +4,7 @@ import { useState, useEffect, useCallback, useRef } from "react";
 import RoomCardComponent from "./room-card";
 import PaginationComponent from "@/components/pagination";
 import { roomApi } from "../api/api-quan-ly-phong";
-import { Room, RoomResponse, PagedResponse, ApiResponse, mapRoomResponseToRoom } from "../types/room-types";
+import { Room, RoomResponse, PagedResponse, ApiResponse, RoomDetailFilters, hasDetailFilters, mapRoomResponseToRoom } from "../types/room-types";
 import { useLanguageStore } from "@/zustand/language-tranlator";
 import { useTaiKhoanStore } from "@/zustand/taikhoan-store";
 import { Button } from "@/components/ui/button";
@@ -17,6 +17,7 @@ import { Toast } from "@/components/toast";
 interface GridOfRoomCardProps {
   searchTerm?: string;
   statusFilter?: string;
+  detailFilters?: RoomDetailFilters;
   onRoomUpdate?: (room: Room) => void;
   onRoomDelete?: (room: Room) => void;
 }
@@ -24,6 +25,7 @@ interface GridOfRoomCardProps {
 export default function GridOfRoomCard({ 
   searchTerm,
   statusFilter, 
+  detailFilters,
   onRoomUpdate,
   onRoomDelete
 }: GridOfRoomCardProps) {
@@ -69,17 +71,19 @@ export default function GridOfRoomCard({
             // Determine if we have any search/filter criteria
             const hasSearchTerm = searchTerm && searchTerm.trim();
             const hasStatusFilter = statusFilter && statusFilter.trim();
+            const hasDetail = !!detailFilters && hasDetailFilters(detailFilters);
             
             console.log('Fetching rooms for manager:', currentManagerId, 'searchTerm:', hasSearchTerm, 'statusFilter:', hasStatusFilter);
         
-            if (hasSearchTerm || hasStatusFilter) {
-                // Use search API with both search term and status filter
+            if (hasSearchTerm || hasStatusFilter || hasDetail) {
+                // Use search API with search term, status and detail filters
                 response = await roomApi.searchRoomsPaged(
                     hasSearchTerm ? searchTerm.trim() : '', 
                     page, 
                     pageSize, 
                     currentManagerId,
-                    hasStatusFilter ? statusFilter : undefined
+                    hasStatusFilter ? statusFilter : undefined,
+                    hasDetail ? detailFilters : undefined
                 );
             } else {
                 // Fetch all rooms when no search parameters - ensure manager filtering
@@ -115,7 +119,7 @@ export default function GridOfRoomCard({
             setRetryCount(0);
 
             // Show success toast for search results
-            if ((hasSearchTerm || hasStatusFilter) && mappedRooms.length > 0) {
+            if ((hasSearchTerm || hasStatusFilter || hasDetail) && mappedRooms.length > 0) {
                 showSuccess(
                     language === 'vi' 
                         ? `Tìm thấy ${mappedRooms.length} phòng` 
@@ -132,7 +136,7 @@ export default function GridOfRoomCard({
         } finally {
             if (showLoading) setLoading(false);
         }
-    }, [searchTerm, statusFilter, pageSize, language, showError, showSuccess, currentManagerId]);
+    }, [searchTerm, statusFilter, detailFilters, pageSize, language, showError, showSuccess, currentManagerId]);
 
     useEffect(() => {
         fetchRooms(0);
@@ -243,7 +247,8 @@ export default function GridOfRoomCard({
     };
 
     const getSearchSummary = () => {
-        if (!searchTerm && !statusFilter) return null;
+        const detailActive = !!detailFilters && hasDetailFilters(detailFilters);
+        if (!searchTerm && !statusFilter && !detailActive) return null;
 
         const activeFilters = [];
         if (searchTerm) {
@@ -256,6 +261,12 @@ export default function GridOfRoomCard({
                 baoTri: language === 'vi' ? 'Phòng đang bảo trì' : 'In Maintenance'
             };
             activeFilters.push({ label: language === 'vi' ? 'Trạng thái' : 'Status', value: statusNames[statusFilter] || statusFilter });
+        }
+        if (detailActive) {
+            activeFilters.push({
+                label: language === 'vi' ? 'Lọc nâng cao' : 'Advanced filters',
+                value: language === 'vi' ? 'đang áp dụng' : 'applied',
+            });
         }
         
         return activeFilters.length > 0 ? activeFilters : null;

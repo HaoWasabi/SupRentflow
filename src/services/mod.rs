@@ -1,3 +1,4 @@
+pub mod cloudinary;
 pub mod docx;
 pub mod email;
 pub mod excel;

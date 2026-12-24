@@ -1,5 +1,7 @@
 "use client"
 
+/* eslint-disable @next/next/no-img-element -- ảnh Cloudinary đã tối ưu qua URL biến đổi */
+
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
@@ -7,7 +9,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { useLanguageStore } from "@/zustand/language-tranlator";
 import { useTaiKhoanStore } from "@/zustand/taikhoan-store";
-import { Edit, Eye, Trash2, MapPin, Ruler, Package, User, DollarSign, Building, MoreHorizontal, Users, Sparkles } from "lucide-react";
+import { Edit, Eye, Trash2, MapPin, Ruler, Package, User, DollarSign, Building, MoreHorizontal, Users, Sparkles, ImagePlus, Images } from "lucide-react";
 import { useState } from "react";
 import { Room } from "../types/room-types";
 import { RoomFormAsDialog } from "./room-form-as-dialog";
@@ -15,6 +17,10 @@ import { useToast } from "@/hook/useToast";
 import { Toast } from "@/components/toast";
 import { roomApi } from "../api/api-quan-ly-phong";
 import { RoomPriceRecommendationDialog } from "./room-price-recommendation-dialog";
+import RoomImagesDialog from "./room-images-dialog";
+import RoomDetailsView from "./room-details-view";
+import { cloudinaryThumb } from "../api/api-quan-ly-phong";
+import { floorLabel, sharingLabel } from "../utils/room-detail-labels";
 
 
 interface RoomCardProps {
@@ -30,6 +36,7 @@ export default function RoomCardComponent({ room, onUpdate, onDelete }: RoomCard
     const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
     const [viewDialogOpen, setViewDialogOpen] = useState(false);
     const [priceRecommendationOpen, setPriceRecommendationOpen] = useState(false);
+    const [imagesOpen, setImagesOpen] = useState(false);
     const { toast, showSuccess, showError, removeToast } = useToast();
 
     // Helper function to get manager information
@@ -189,6 +196,65 @@ export default function RoomCardComponent({ room, onUpdate, onDelete }: RoomCard
                 </CardHeader>
                 
                 <CardContent className="space-y-4 pt-0">
+                    {/* Ảnh đại diện (bấm để quản lý ảnh) */}
+                    <button
+                        type="button"
+                        onClick={() => setImagesOpen(true)}
+                        className="group relative block w-full overflow-hidden rounded-xl border border-gray-100 bg-gray-50"
+                        aria-label={language === 'vi' ? `Xem ảnh phòng ${room.name}` : `View images of room ${room.name}`}
+                    >
+                        {room.coverImage ? (
+                            <img
+                                src={cloudinaryThumb(room.coverImage, 640, 360)}
+                                alt={language === 'vi' ? `Ảnh phòng ${room.name}` : `Room ${room.name}`}
+                                className="aspect-video w-full object-cover"
+                                loading="lazy"
+                            />
+                        ) : (
+                            <div className="flex aspect-video w-full flex-col items-center justify-center gap-1 text-sm text-gray-400 group-hover:text-indigo-500">
+                                <ImagePlus className="h-7 w-7" aria-hidden="true" />
+                                {language === 'vi' ? 'Thêm ảnh phòng' : 'Add room photos'}
+                            </div>
+                        )}
+                        {room.imageCount > 0 && (
+                            <span className="absolute bottom-2 right-2 inline-flex items-center gap-1 rounded-full bg-black/60 px-2 py-0.5 text-xs text-white">
+                                <Images className="h-3 w-3" aria-hidden="true" />
+                                {room.imageCount}
+                            </span>
+                        )}
+                    </button>
+
+                    {/* Thông tin nổi bật */}
+                    {(room.details.viTriTang != null || room.details.soLuongXe != null || room.details.toilet || room.amenities.length > 0) && (
+                        <div className="flex flex-wrap gap-1.5 text-xs">
+                            {room.details.viTriTang != null && (
+                                <span className="rounded-full bg-sky-50 px-2 py-0.5 font-medium text-sky-700">
+                                    {floorLabel(room.details.viTriTang, language)}
+                                </span>
+                            )}
+                            {room.details.soLuongXe != null && (
+                                <span className="rounded-full bg-violet-50 px-2 py-0.5 font-medium text-violet-700">
+                                    {room.details.soLuongXe} {language === 'vi' ? 'xe' : 'vehicles'}
+                                </span>
+                            )}
+                            {room.details.toilet && (
+                                <span className="rounded-full bg-amber-50 px-2 py-0.5 font-medium text-amber-700">
+                                    Toilet {sharingLabel(room.details.toilet, language).toLowerCase()}
+                                </span>
+                            )}
+                            {room.amenities.slice(0, 4).map((a) => (
+                                <span key={a.maTienNghi} className="rounded-full bg-emerald-50 px-2 py-0.5 text-emerald-700">
+                                    {a.tenTienNghi}
+                                </span>
+                            ))}
+                            {room.amenities.length > 4 && (
+                                <span className="rounded-full bg-gray-100 px-2 py-0.5 text-gray-600">
+                                    +{room.amenities.length - 4}
+                                </span>
+                            )}
+                        </div>
+                    )}
+
                     {/* Summary Information */}
                     <div className="bg-white rounded-xl p-4 border border-blue-100 shadow-sm">
                         <div className="flex items-center gap-2 mb-3">
@@ -283,6 +349,16 @@ export default function RoomCardComponent({ room, onUpdate, onDelete }: RoomCard
                                                 {language === 'vi' ? 'Chỉnh sửa' : 'Edit Room'}
                                             </DropdownMenuItem>
                                         </RoomFormAsDialog>
+
+                                        <DropdownMenuItem
+                                            onSelect={(event) => {
+                                                event.preventDefault();
+                                                setImagesOpen(true);
+                                            }}
+                                        >
+                                            <Images className="h-4 w-4 mr-2" />
+                                            {language === 'vi' ? 'Hình ảnh phòng' : 'Room images'}
+                                        </DropdownMenuItem>
 
                                         <DropdownMenuSeparator />
 
@@ -464,6 +540,9 @@ export default function RoomCardComponent({ room, onUpdate, onDelete }: RoomCard
                             </div>
                         </div>
 
+                        {/* Thông tin chi tiết, tiện nghi, mô tả (V3) */}
+                        <RoomDetailsView room={room} />
+
                         {/* Manager Information Section */}
                         <div className="bg-white rounded-xl p-6 border border-teal-100 shadow-sm">
                             <div className="flex items-center gap-2 mb-4">
@@ -644,6 +723,16 @@ export default function RoomCardComponent({ room, onUpdate, onDelete }: RoomCard
                 </DialogContent>
             </Dialog>
             
+            <RoomImagesDialog
+                roomId={room.room_id}
+                roomName={room.name}
+                open={imagesOpen}
+                onOpenChange={setImagesOpen}
+                onChanged={onUpdate}
+                onError={showError}
+                onSuccess={showSuccess}
+            />
+
             <RoomPriceRecommendationDialog
                 room={room}
                 open={priceRecommendationOpen}

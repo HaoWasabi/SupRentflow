@@ -10,7 +10,9 @@ pub mod khach_thue; // QuanLyKhachThue
 pub mod oauth; // QuanLyTaiKhoan (Google OAuth2)
 pub mod phieu_thu; // QuanLyPhieuThu
 pub mod phong; // QuanLyPhong
+pub mod phong_hinh_anh; // Hình ảnh phòng (Cloudinary)
 pub mod room_pricing;
 pub mod su_dung_dich_vu; // QuanLyHopDongDichVu
 pub mod tai_khoan; // QuanLyTaiKhoan
+pub mod tien_nghi; // Danh mục tiện nghi phòng
 pub mod voice; // ChamSocKhachHang

@@ -53,6 +53,73 @@ pub struct GoogleOAuthConfig {
     pub redirect_uri: String,
 }
 
+#[derive(Clone)]
+pub struct CloudinaryConfig {
+    pub cloud_name: String,
+    pub api_key: String,
+    pub api_secret: String,
+    /// Thư mục gốc trên Cloudinary, ảnh phòng nằm trong `{folder}/rooms/{ma_phong}`.
+    pub folder: String,
+}
+
+// Không in api_secret ra log khi debug cấu hình.
+impl std::fmt::Debug for CloudinaryConfig {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("CloudinaryConfig")
+            .field("cloud_name", &self.cloud_name)
+            .field("api_key", &self.api_key)
+            .field("api_secret", &"***")
+            .field("folder", &self.folder)
+            .finish()
+    }
+}
+
+/// Đọc `CLOUDINARY_URL=cloudinary://<api_key>:<api_secret>@<cloud_name>` hoặc ba biến riêng
+/// `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET`.
+fn cloudinary_from_env() -> Result<Option<CloudinaryConfig>, String> {
+    let folder = var("CLOUDINARY_FOLDER")
+        .unwrap_or_else(|| "so-tro-online".into())
+        .trim_matches('/')
+        .to_string();
+    if let Some(url) = var("CLOUDINARY_URL") {
+        let rest = url.strip_prefix("cloudinary://").ok_or(
+            "CLOUDINARY_URL phải có dạng cloudinary://<api_key>:<api_secret>@<cloud_name>",
+        )?;
+        let (credentials, cloud_name) = rest
+            .rsplit_once('@')
+            .ok_or("CLOUDINARY_URL thiếu phần @<cloud_name>")?;
+        let (api_key, api_secret) = credentials
+            .split_once(':')
+            .ok_or("CLOUDINARY_URL thiếu phần <api_key>:<api_secret>")?;
+        if api_key.is_empty() || api_secret.is_empty() || cloud_name.is_empty() {
+            return Err("CLOUDINARY_URL thiếu api_key, api_secret hoặc cloud_name".into());
+        }
+        return Ok(Some(CloudinaryConfig {
+            cloud_name: cloud_name.to_string(),
+            api_key: api_key.to_string(),
+            api_secret: api_secret.to_string(),
+            folder,
+        }));
+    }
+    match (
+        var("CLOUDINARY_CLOUD_NAME"),
+        var("CLOUDINARY_API_KEY"),
+        var("CLOUDINARY_API_SECRET"),
+    ) {
+        (Some(cloud_name), Some(api_key), Some(api_secret)) => Ok(Some(CloudinaryConfig {
+            cloud_name,
+            api_key,
+            api_secret,
+            folder,
+        })),
+        (None, None, None) => Ok(None),
+        _ => Err(
+            "Cấu hình Cloudinary chưa đủ: cần cả CLOUDINARY_CLOUD_NAME, CLOUDINARY_API_KEY và CLOUDINARY_API_SECRET"
+                .into(),
+        ),
+    }
+}
+
 #[derive(Clone, Debug)]
 pub struct Config {
     pub host: String,
@@ -70,6 +137,8 @@ pub struct Config {
     pub twilio: Option<TwilioConfig>,
     pub google: Option<GoogleOAuthConfig>,
     pub pdf_font_path: Option<String>,
+    /// `None` khi chưa cấu hình: các API ảnh phòng trả lỗi rõ ràng, phần còn lại vẫn chạy.
+    pub cloudinary: Option<CloudinaryConfig>,
     pub auto_invoice_enabled: bool,
     pub pricing_min_comparables: usize,
     pub pricing_hold_threshold_percent: Decimal,
@@ -235,6 +304,7 @@ impl Config {
             twilio,
             google,
             pdf_font_path: var("PDF_FONT_PATH"),
+            cloudinary: cloudinary_from_env()?,
             auto_invoice_enabled: var("AUTO_INVOICE_ENABLED")
                 .map(|v| matches!(v.to_lowercase().as_str(), "1" | "true" | "yes"))
                 .unwrap_or(false),
