@@ -16,6 +16,7 @@ pub enum AppError {
     /// Lỗi dạng `ApiResponseV2`: `{"message": ..., "data": null}`.
     Message(StatusCode, String),
     /// Body JSON tùy ý (dùng khi controller Java trả cấu trúc riêng).
+    #[allow(dead_code)]
     Json(StatusCode, Value),
 }
 
@@ -43,6 +44,7 @@ impl AppError {
         AppError::Message(StatusCode::UNAUTHORIZED, msg.into())
     }
 
+    #[allow(dead_code)]
     pub fn json(status: StatusCode, body: Value) -> Self {
         AppError::Json(status, body)
     }
@@ -68,7 +70,9 @@ impl std::fmt::Display for AppError {
 
 impl From<sqlx::Error> for AppError {
     fn from(e: sqlx::Error) -> Self {
-        if e.as_database_error().is_some_and(|d| d.is_unique_violation()) {
+        if e.as_database_error()
+            .is_some_and(|d| d.is_unique_violation())
+        {
             tracing::warn!("Vi phạm ràng buộc duy nhất: {e}");
             return AppError::conflict("Dữ liệu bị trùng (vi phạm ràng buộc duy nhất)");
         }

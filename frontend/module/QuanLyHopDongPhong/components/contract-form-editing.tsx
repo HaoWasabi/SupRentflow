@@ -17,7 +17,8 @@ import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { useLanguageStore } from "@/zustand/language-tranlator"
 import { updateContract } from "../api/api-quan-ly-hop-dong"
-import ServiceTable from "./service-table"
+import ContractServiceSelector from "./contract-service-selector"
+import type { ContractServiceRequest } from "@/module/QuanLyDichVuPhong/types/dich-vu-types"
 import { useState, useEffect, useCallback, useRef } from "react"
 import { useToast } from "@/hook/useToast"
 import { Toast } from "@/components/toast"
@@ -33,16 +34,13 @@ export function ContractFormEditing({ contract, children, onUpdate }: ContractFo
   const [isUpdating, setIsUpdating] = useState(false)
   const [isOpen, setIsOpen] = useState(false)
   const [hasChanges, setHasChanges] = useState(false)
+  const [serviceSelectionLoaded, setServiceSelectionLoaded] = useState(false)
   const [validationErrors, setValidationErrors] = useState<Record<string, string>>({})
   const { toast, showSuccess, showError, removeToast } = useToast()
   
   // Service state
-  const [services, setServices] = useState({
-    dvRac: false,
-    dvWifi: false, 
-    dvCap: false,
-    dvKhac: false
-  })
+  const [services, setServices] = useState<ContractServiceRequest[]>([])
+  const originalServicesRef = useRef("[]")
 
   const toStr = (v: any) => (v === undefined || v === null ? "" : String(v))
 
@@ -95,15 +93,10 @@ export function ContractFormEditing({ contract, children, onUpdate }: ContractFo
         tienCoc: toStr(contract.tienCoc).replace(/[^\d]/g, "") || "",
       }
       setHasChanges(false)
+      setServiceSelectionLoaded(false)
       setValidationErrors({})
       
-      // Set initial services
-      setServices({
-        dvRac: !!contract.dvRac,
-        dvWifi: !!contract.dvWifi,
-        dvCap: !!contract.dvCap,
-        dvKhac: !!contract.dvKhac
-      })
+      setServices([])
     }
   }, [isOpen, contract])
 
@@ -123,16 +116,7 @@ export function ContractFormEditing({ contract, children, onUpdate }: ContractFo
       });
       
       // Check service changes
-      const originalServices = {
-        dvRac: !!contract.dvRac,
-        dvWifi: !!contract.dvWifi,
-        dvCap: !!contract.dvCap,
-        dvKhac: !!contract.dvKhac
-      };
-      
-      const hasServiceChanges = Object.keys(services).some(key => 
-        services[key as keyof typeof services] !== originalServices[key as keyof typeof originalServices]
-      );
+      const hasServiceChanges = JSON.stringify(services) !== originalServicesRef.current;
       
       setHasChanges(hasFormChanges || hasServiceChanges);
     }
@@ -161,10 +145,15 @@ export function ContractFormEditing({ contract, children, onUpdate }: ContractFo
     [checkForChanges],
   )
   
-  const handleServiceChange = (newServices: Record<string, boolean>) => {
-    setServices(prev => ({ ...prev, ...newServices }))
-    // Use the centralized change checking
-    setTimeout(checkForChanges, 0);
+  const handleServiceChange = (newServices: ContractServiceRequest[], initial?: boolean) => {
+    setServices(newServices)
+    if (initial) {
+      originalServicesRef.current = JSON.stringify(newServices)
+      setServiceSelectionLoaded(true)
+      setHasChanges(false)
+    } else {
+      setTimeout(checkForChanges, 0)
+    }
   }
 
   const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
@@ -182,10 +171,7 @@ export function ContractFormEditing({ contract, children, onUpdate }: ContractFo
       ngayKetThuc: originalValuesRef.current.ngayKetThuc,
       tienPhong: formData.get("tienPhong") as string,
       tienCoc: formData.get("tienCoc") as string,
-      dvRac: services.dvRac,
-      dvWifi: services.dvWifi,
-      dvCap: services.dvCap,
-      dvKhac: services.dvKhac,
+      dichVus: services,
       trangThai: "hoatDong",
     }
 
@@ -429,9 +415,9 @@ export function ContractFormEditing({ contract, children, onUpdate }: ContractFo
                 </h3>
               </div>
               <div className="bg-white rounded-lg border border-gray-200 overflow-hidden">
-                <ServiceTable
+                <ContractServiceSelector
+                  contractId={Number(contract.maHopDongPhong)}
                   onChange={handleServiceChange}
-                  initialValues={services}
                 />
               </div>
             </div>
@@ -451,7 +437,7 @@ export function ContractFormEditing({ contract, children, onUpdate }: ContractFo
           <Button 
             type="submit" 
             form="contract-edit-form"
-            disabled={isUpdating || !hasChanges} 
+            disabled={isUpdating || !hasChanges || !serviceSelectionLoaded}
             className="min-w-32 bg-gradient-to-r from-blue-500 to-indigo-600 hover:from-blue-600 hover:to-indigo-700 shadow-lg hover:shadow-xl transition-all duration-300"
           >
             {isUpdating

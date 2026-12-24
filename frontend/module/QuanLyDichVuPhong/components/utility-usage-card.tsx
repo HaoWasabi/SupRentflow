@@ -177,6 +177,30 @@ export default function UtilityUsageCard({ utilityUsage, onUpdate, onDelete }: U
             </CardHeader>
 
             <CardContent className="space-y-6">
+                {utilityUsage.chiTietDichVu && utilityUsage.chiTietDichVu.length > 0 ? (
+                    <div className="space-y-3">
+                        {utilityUsage.chiTietDichVu.map((detail) => {
+                            const readingUsage = Number(detail.chiSoMoi ?? 0) - Number(detail.chiSoCu ?? 0);
+                            const amount = detail.soLuong == null ? readingUsage : Number(detail.soLuong);
+                            return (
+                                <div key={detail.maDichVu} className="rounded-xl border bg-white p-4">
+                                    <div className="flex items-start justify-between gap-4">
+                                        <div>
+                                            <h4 className="font-semibold">{detail.tenDichVu || `#${detail.maDichVu}`}</h4>
+                                            {detail.chiSoCu != null && detail.chiSoMoi != null && (
+                                                <p className="mt-1 text-sm text-muted-foreground">
+                                                    {language === "vi" ? "Chỉ số" : "Reading"}: {Number(detail.chiSoCu).toLocaleString()} → {Number(detail.chiSoMoi).toLocaleString()}
+                                                </p>
+                                            )}
+                                        </div>
+                                        <span className="font-semibold">{amount.toLocaleString()} {detail.donViTinh || ""}</span>
+                                    </div>
+                                </div>
+                            );
+                        })}
+                    </div>
+                ) : (
+                    <>
                 {/* Electricity Usage */}
                 <div className="bg-white rounded-xl p-5 border border-yellow-100 shadow-sm">
                     <div className="flex items-center gap-2 mb-4">
@@ -252,6 +276,8 @@ export default function UtilityUsageCard({ utilityUsage, onUpdate, onDelete }: U
                         </div>
                     </div>
                 </div>
+                    </>
+                )}
             </CardContent>
         </Card>
         </>

@@ -1,3 +1,5 @@
+import type { ContractServiceRequest } from "@/module/QuanLyDichVuPhong/types/dich-vu-types";
+
 export interface Contract {
     maHopDongPhong: number | string;
     maQuanLy?: number | string; // could be nested taiKhoan.id or username
@@ -10,6 +12,7 @@ export interface Contract {
     dvWifi?: boolean | null;
     dvCap?: boolean | null;
     dvKhac?: boolean | null;
+    dichVus?: ContractServiceRequest[];
     ngayBatDau?: string; // LocalDate -> ISO string
     ngayKetThuc?: string;
     ngayTao?: string;

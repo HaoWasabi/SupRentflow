@@ -30,7 +30,8 @@ use crate::{
 // Model
 // ============================================================================
 
-pub const TAI_KHOAN_COLS: &str = "ma_tai_khoan, ma_can_cuoc, email, ho_ten, dien_thoai, thuong_tru, \
+pub const TAI_KHOAN_COLS: &str =
+    "ma_tai_khoan, ma_can_cuoc, email, ho_ten, dien_thoai, thuong_tru, \
      ngay_sinh, mat_khau, ngay_tao, trang_thai";
 
 #[derive(Debug, Clone, FromRow)]
@@ -266,7 +267,10 @@ pub fn router() -> Router<AppState> {
         .route("/user-info", get(user_info))
         .route("/request-password-reset", post(request_password_reset))
         .route("/validate-reset-token", get(validate_reset_token))
-        .route("/reset-password-with-token", post(reset_password_with_token))
+        .route(
+            "/reset-password-with-token",
+            post(reset_password_with_token),
+        )
         .route("/update-user-information", put(update_user_information))
         .route("/change-password", put(change_password))
 }
@@ -295,7 +299,11 @@ async fn login(State(state): State<AppState>, JsonBody(req): JsonBody<LoginReque
     }
 }
 
-async fn authenticate(state: &AppState, email: &str, password: Option<String>) -> AppResult<LoginResponse> {
+async fn authenticate(
+    state: &AppState,
+    email: &str,
+    password: Option<String>,
+) -> AppResult<LoginResponse> {
     let tk = find_active_by_email(&state.db, email)
         .await?
         .ok_or_else(|| AppError::bad_request("Email not found or account disabled"))?;
@@ -336,8 +344,10 @@ async fn register(
 
 /// `Ok(None)` khi email đã tồn tại.
 async fn do_register(state: &AppState, req: SignUpRequest) -> AppResult<Option<TaiKhoanDto>> {
-    let email = empty_to_none(req.email).ok_or_else(|| AppError::bad_request("email is required"))?;
-    let password = empty_to_none(req.mat_khau).ok_or_else(|| AppError::bad_request("password is required"))?;
+    let email =
+        empty_to_none(req.email).ok_or_else(|| AppError::bad_request("email is required"))?;
+    let password =
+        empty_to_none(req.mat_khau).ok_or_else(|| AppError::bad_request("password is required"))?;
     tracing::info!("Registration attempt for email: {email}");
 
     if find_by_email(&state.db, &email).await?.is_some() {
@@ -441,9 +451,12 @@ async fn user_info(State(state): State<AppState>, headers: HeaderMap) -> Respons
     };
 
     match find_active_by_email(&state.db, &email).await {
-        Ok(Some(tk)) => {
-            api(200, "User information retrieved successfully", TaiKhoanDto::from(&tk)).into_response()
-        }
+        Ok(Some(tk)) => api(
+            200,
+            "User information retrieved successfully",
+            TaiKhoanDto::from(&tk),
+        )
+        .into_response(),
         Ok(None) => reply(404, "User not found"),
         Err(e) => reply(401, &format!("Invalid or expired token: {e}")),
     }
@@ -492,7 +505,10 @@ async fn do_request_password_reset(state: &AppState, email: &str) -> AppResult<b
     .execute(&state.db)
     .await?;
 
-    let link = format!("{}/reset-password?token={}", state.config.frontend_url, token);
+    let link = format!(
+        "{}/reset-password?token={}",
+        state.config.frontend_url, token
+    );
     let text = format!(
         "Dear User,\n\n\
          You have requested to reset your password. Please click the link below to reset your password:\n\n\
@@ -525,7 +541,10 @@ async fn find_valid_reset_email(db: &MySqlPool, token: &str) -> AppResult<Option
 // ---------------------------------------------------------------------------
 // GET /api/auth/validate-reset-token?token=
 // ---------------------------------------------------------------------------
-async fn validate_reset_token(State(state): State<AppState>, Query(q): Query<TokenQuery>) -> Response {
+async fn validate_reset_token(
+    State(state): State<AppState>,
+    Query(q): Query<TokenQuery>,
+) -> Response {
     let token = q.token.unwrap_or_default();
     match find_valid_reset_email(&state.db, &token).await {
         Ok(Some(_)) => reply(200, "Token is valid"),
@@ -600,7 +619,6 @@ async fn update_user_information(
 }
 
 async fn do_update_user(state: &AppState, tk: TaiKhoan, req: UpdateUserRequest) -> AppResult<()> {
-
     // Giống `Date.valueOf(ngaySinh)`: bắt buộc định dạng yyyy-MM-dd
     let ngay_sinh_raw = req.ngay_sinh.unwrap_or_default();
     let head: String = ngay_sinh_raw.trim().chars().take(10).collect();
@@ -646,7 +664,9 @@ async fn change_password(
     }
     match do_change_password(&state, me, req).await {
         Ok(ChangePwOutcome::Done) => reply(200, "Updated password successfully"),
-        Ok(ChangePwOutcome::SamePassword) => reply(409, "New password must be different from old password"),
+        Ok(ChangePwOutcome::SamePassword) => {
+            reply(409, "New password must be different from old password")
+        }
         Err(AppError::Message(status, msg)) if status != StatusCode::INTERNAL_SERVER_ERROR => {
             reply(status.as_u16(), &msg)
         }
@@ -657,7 +677,11 @@ async fn change_password(
     }
 }
 
-async fn do_change_password(state: &AppState, tk: TaiKhoan, req: ChangePasswordRequest) -> AppResult<ChangePwOutcome> {
+async fn do_change_password(
+    state: &AppState,
+    tk: TaiKhoan,
+    req: ChangePasswordRequest,
+) -> AppResult<ChangePwOutcome> {
     let new_password = empty_to_none(req.mat_khau_moi)
         .ok_or_else(|| AppError::bad_request("Mật khẩu mới không được để trống"))?;
     if let Some(old_hash) = tk.mat_khau.clone() {

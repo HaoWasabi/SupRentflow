@@ -18,7 +18,9 @@ use serde::Deserialize;
 use crate::{
     config::GoogleOAuthConfig,
     error::{AppError, AppResult},
-    modules::tai_khoan::{build_login_response, find_by_email, find_by_id, insert_tai_khoan, NewTaiKhoan},
+    modules::tai_khoan::{
+        build_login_response, find_by_email, find_by_id, insert_tai_khoan, NewTaiKhoan,
+    },
     state::AppState,
 };
 
@@ -140,7 +142,11 @@ struct UserInfo {
     name: Option<String>,
 }
 
-async fn finish_login(state: &AppState, google: &GoogleOAuthConfig, code: &str) -> AppResult<String> {
+async fn finish_login(
+    state: &AppState,
+    google: &GoogleOAuthConfig,
+    code: &str,
+) -> AppResult<String> {
     let token: TokenResponse = state
         .http
         .post("https://oauth2.googleapis.com/token")

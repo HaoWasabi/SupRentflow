@@ -13,7 +13,13 @@ fn run(text: impl Into<String>, size_pt: usize, bold: bool) -> Run {
     let r = Run::new()
         .add_text(text)
         .size(size_pt * 2) // docx dùng đơn vị nửa point
-        .fonts(RunFonts::new().ascii(FONT).hi_ansi(FONT).cs(FONT).east_asia(FONT));
+        .fonts(
+            RunFonts::new()
+                .ascii(FONT)
+                .hi_ansi(FONT)
+                .cs(FONT)
+                .east_asia(FONT),
+        );
     if bold {
         r.bold()
     } else {
@@ -22,7 +28,9 @@ fn run(text: impl Into<String>, size_pt: usize, bold: bool) -> Run {
 }
 
 fn centered(text: &str, size: usize, bold: bool) -> Paragraph {
-    Paragraph::new().align(AlignmentType::Center).add_run(run(text, size, bold))
+    Paragraph::new()
+        .align(AlignmentType::Center)
+        .add_run(run(text, size, bold))
 }
 
 fn line(text: &str, size: usize, bold: bool) -> Paragraph {
@@ -65,31 +73,38 @@ pub struct ContractDocData {
     pub ben_b: PersonInfo,
     pub dia_chi_phong: String,
     pub gia_thue: i64,
-    pub dv_rac: bool,
-    pub dv_wifi: bool,
-    pub dv_cap: bool,
-    pub dv_khac: bool,
-    pub tien_rac: i64,
-    pub tien_wifi: i64,
-    pub tien_cap: i64,
-    pub tien_khac: i64,
+    pub services: Vec<ContractServiceDoc>,
     pub tien_coc: i64,
     pub ngay_bat_dau: Option<NaiveDate>,
     pub ngay_ket_thuc: Option<NaiveDate>,
     pub ngay_ky: Option<NaiveDate>,
 }
 
+#[derive(Debug, Clone)]
+pub struct ContractServiceDoc {
+    pub ten: String,
+    pub don_vi_tinh: String,
+    pub don_gia: i64,
+}
+
 fn person_block(mut doc: Docx, title: &str, p: &PersonInfo) -> Docx {
     doc = doc
         .add_paragraph(line(title, 12, true))
         .add_paragraph(line(
-            &format!("Ông/bà: {}        Sinh ngày: {}", p.ho_ten, fmt_opt_date(p.ngay_sinh)),
+            &format!(
+                "Ông/bà: {}        Sinh ngày: {}",
+                p.ho_ten,
+                fmt_opt_date(p.ngay_sinh)
+            ),
             12,
             false,
         ))
         .add_paragraph(line(&format!("Thường trú: {}", p.thuong_tru), 12, false))
         .add_paragraph(line(
-            &format!("CCCD/CMND số: {} cấp ngày …./…./……. tại:………………………...", p.cccd),
+            &format!(
+                "CCCD/CMND số: {} cấp ngày …./…./……. tại:………………………...",
+                p.cccd
+            ),
             12,
             false,
         ))
@@ -131,32 +146,40 @@ pub fn contract_docx(d: &ContractDocData) -> Result<Vec<u8>, String> {
         ))
         .add_paragraph(empty(150))
         .add_paragraph(line(
-            &format!("Bên A đồng ý cho bên B thuê nhà ở tại địa chỉ: {}.", d.dia_chi_phong),
+            &format!(
+                "Bên A đồng ý cho bên B thuê nhà ở tại địa chỉ: {}.",
+                d.dia_chi_phong
+            ),
             12,
             true,
         ))
-        .add_paragraph(line(&format!("Giá thuê: {} đ/tháng.", fmt_money(d.gia_thue)), 12, true))
+        .add_paragraph(line(
+            &format!("Giá thuê: {} đ/tháng.", fmt_money(d.gia_thue)),
+            12,
+            true,
+        ))
         .add_paragraph(line("Hình thức thanh toán: Tiền mặt", 12, false));
 
-    let services = [
-        (d.dv_rac, "- Tiền dọn rác: ", d.tien_rac),
-        (d.dv_wifi, "- Tiền wifi: ", d.tien_wifi),
-        (d.dv_cap, "- Tiền cáp: ", d.tien_cap),
-        (d.dv_khac, "- Tiền dịch vụ khác: ", d.tien_khac),
-    ];
-    for (enabled, label, amount) in services {
-        if enabled {
-            doc = doc.add_paragraph(line(
-                &format!("{label}{} đ thanh toán vào đầu các tháng.", fmt_money(amount)),
-                12,
-                false,
-            ));
-        }
+    for service in &d.services {
+        doc = doc.add_paragraph(line(
+            &format!(
+                "- {}: {} đ/{}.",
+                service.ten,
+                fmt_money(service.don_gia),
+                service.don_vi_tinh
+            ),
+            12,
+            false,
+        ));
     }
 
     doc = doc
         .add_paragraph(empty(600))
-        .add_paragraph(line(&format!("Tiền đặt cọc: {}.", fmt_money(d.tien_coc)), 12, true))
+        .add_paragraph(line(
+            &format!("Tiền đặt cọc: {}.", fmt_money(d.tien_coc)),
+            12,
+            true,
+        ))
         .add_paragraph(line(
             &format!(
                 "Hợp đồng có giá trị kể từ ngày {} đến ngày {}.",
@@ -169,8 +192,16 @@ pub fn contract_docx(d: &ContractDocData) -> Result<Vec<u8>, String> {
         .add_paragraph(empty(300))
         .add_paragraph(line("TRÁCH NHIỆM CÁC BÊN", 13, true))
         .add_paragraph(line("* Trách nhiệm của bên A:", 12, true))
-        .add_paragraph(line("- Tạo mọi điều kiện thuận lợi để bên B thực hiện theo hợp đồng.", 12, false))
-        .add_paragraph(line("- Cung cấp các dịch vụ đã thỏa thuận cho bên B.", 12, false))
+        .add_paragraph(line(
+            "- Tạo mọi điều kiện thuận lợi để bên B thực hiện theo hợp đồng.",
+            12,
+            false,
+        ))
+        .add_paragraph(line(
+            "- Cung cấp các dịch vụ đã thỏa thuận cho bên B.",
+            12,
+            false,
+        ))
         .add_paragraph(empty(100))
         .add_paragraph(line("* Trách nhiệm của bên B:", 12, true));
 
@@ -206,7 +237,13 @@ pub fn contract_docx(d: &ContractDocData) -> Result<Vec<u8>, String> {
             Paragraph::new()
                 .add_tab(Tab::new().val(TabValueType::Center).pos(2268))
                 .add_tab(Tab::new().val(TabValueType::Center).pos(6804))
-                .add_run(run("", 12, true).add_tab().add_text("ĐẠI DIỆN BÊN B").add_tab().add_text("ĐẠI DIỆN BÊN A")),
+                .add_run(
+                    run("", 12, true)
+                        .add_tab()
+                        .add_text("ĐẠI DIỆN BÊN B")
+                        .add_tab()
+                        .add_text("ĐẠI DIỆN BÊN A"),
+                ),
         )
         .add_paragraph(empty(800));
 
@@ -246,7 +283,12 @@ fn money_line(label: &str, amount: i64) -> Paragraph {
         .line_spacing(LineSpacing::new().after(180))
         .add_tab(Tab::new().val(TabValueType::Right).pos(7300))
         .add_run(run(format!("{label} "), 12, false))
-        .add_run(run("", 13, true).color("FF0000").add_tab().add_text(fmt_vnd(amount)))
+        .add_run(
+            run("", 13, true)
+                .color("FF0000")
+                .add_tab()
+                .add_text(fmt_vnd(amount)),
+        )
 }
 
 fn separator() -> Paragraph {

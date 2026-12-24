@@ -9,6 +9,9 @@ import GridOfRoomCard from "./grid-of-room-card";
 import FilterComponent from "@/components/filter-component";
 import { RoomFormAsDialog } from "./room-form-as-dialog";
 import { useState } from "react";
+import { Button } from "@/components/ui/button";
+import { Sparkles } from "lucide-react";
+import { BulkRoomPriceRecommendationDialog } from "./bulk-room-price-recommendation-dialog";
 
 const menu = [
     {
@@ -33,6 +36,7 @@ export default function RoomManagementLayout() {
     const { taiKhoan } = useTaiKhoanStore();
     const [searchTerm, setSearchTerm] = useState("");
     const [statusFilter, setStatusFilter] = useState<string>("");
+    const [priceAnalysisOpen, setPriceAnalysisOpen] = useState(false);
 
     const handleSearchChange = (e: React.ChangeEvent<HTMLInputElement>) => {
         setSearchTerm(e.target.value);
@@ -44,7 +48,7 @@ export default function RoomManagementLayout() {
 
     return (
         <div className="pt-8 pb-8 px-4 lg:px-6 min-w-0 flex flex-col gap-5">
-            <div className="flex justify-between items-center">
+            <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
                 <div>
                     <h1 className="text-2xl font-bold text-gray-900">
                         {language === 'vi' ? 'Quản lý phòng' : 'Room Management'}
@@ -58,8 +62,23 @@ export default function RoomManagementLayout() {
                         )}
                     </p>
                 </div>
-                <RoomFormAsDialog />
+                <div className="flex flex-wrap gap-2">
+                    <Button
+                        type="button"
+                        variant="outline"
+                        onClick={() => setPriceAnalysisOpen(true)}
+                    >
+                        <Sparkles className="h-4 w-4 text-indigo-600" />
+                        {language === 'vi' ? 'AI phân tích nhiều phòng' : 'Analyze room prices'}
+                    </Button>
+                    <RoomFormAsDialog />
+                </div>
             </div>
+
+            <BulkRoomPriceRecommendationDialog
+                open={priceAnalysisOpen}
+                onOpenChange={setPriceAnalysisOpen}
+            />
             
             <Card>
                 <CardContent className="p-4">

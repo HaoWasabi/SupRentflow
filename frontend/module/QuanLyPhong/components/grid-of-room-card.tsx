@@ -83,7 +83,7 @@ export default function GridOfRoomCard({
                 );
             } else {
                 // Fetch all rooms when no search parameters - ensure manager filtering
-                response = await roomApi.getAllRoomsPaged(page, pageSize, currentManagerId);
+                response = await roomApi.getAllRoomsActivePaged(page, pageSize, currentManagerId);
             }
             
             const pagedData = response.data;

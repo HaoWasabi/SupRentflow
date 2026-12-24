@@ -1,68 +1,48 @@
 import { API_ORIGIN } from "@/utils/api-config";
-import { authenticatedFetch } from '@/utils/auth-api';
+import { authenticatedFetch } from "@/utils/auth-api";
+import type { DichVuRequest, DichVuResponse } from "../types/dich-vu-types";
 
-const API_BASE_URL = `${API_ORIGIN}`;
-
-export interface DichVuResponse {
-    maDichVu: number;
-    donGiaDien: number;
-    donGiaNuoc: number;
-    donGiaRac: number;
-    donGiaWifi?: number | null;
-    donGiaCap?: number | null;
-    donGiaKhac?: number | null;
-}
-
-export interface DichVuRequest {
-    donGiaDien: number;
-    donGiaNuoc: number;
-    donGiaRac: number;
-    donGiaWifi: number;
-    donGiaCap: number;
-    donGiaKhac: number;
-}
+const API_BASE_URL = API_ORIGIN;
 
 export interface ApiResponse<T> {
-    status: number;
+    status: number | string;
     message: string;
     data: T;
 }
 
-// Get single service information
-export async function getDichVuApi(): Promise<ApiResponse<DichVuResponse>> {
-    try {
-        const response = await authenticatedFetch(`${API_BASE_URL}/api/service`, {
-            method: 'GET',
-        });
-
-        if (!response.ok) {
-            throw new Error(`HTTP ${response.status}: Failed to retrieve service information`);
-        }
-
-        const result: ApiResponse<DichVuResponse> = await response.json();
-        return result;
-    } catch (error) {
-        console.error('Error fetching DichVu:', error);
-        throw error;
+async function request<T>(path: string, init?: RequestInit): Promise<ApiResponse<T>> {
+    const response = await authenticatedFetch(`${API_BASE_URL}/api/service${path}`, init);
+    const payload = await response.json();
+    if (!response.ok) {
+        throw new Error(payload.message || payload.data || `HTTP ${response.status}`);
     }
+    return payload as ApiResponse<T>;
 }
 
-// Update service information
-export async function updateDichVuApi(id: number, dichVuRequest: DichVuRequest): Promise<ApiResponse<DichVuResponse>> {
-    try {
-        const response = await authenticatedFetch(`${API_BASE_URL}/api/service/${id}`, {
-            method: 'PUT',
-            body: JSON.stringify(dichVuRequest)
-        });
+export function getDichVuApi(): Promise<ApiResponse<DichVuResponse[]>> {
+    return request<DichVuResponse[]>("");
+}
 
-        if (!response.ok) {
-            throw new Error(`HTTP ${response.status}: Failed to update service information`);
-        }
+export function createDichVuApi(input: DichVuRequest): Promise<ApiResponse<DichVuResponse>> {
+    return request<DichVuResponse>("", {
+        method: "POST",
+        body: JSON.stringify(input),
+    });
+}
 
-        const result: ApiResponse<DichVuResponse> = await response.json();
-        return result;
-    } catch (error) {
-        console.error('Error updating DichVu:', error);
-        throw error;
-    }
+export function updateDichVuApi(id: number, input: DichVuRequest): Promise<ApiResponse<DichVuResponse>> {
+    return request<DichVuResponse>(`/${id}`, {
+        method: "PUT",
+        body: JSON.stringify(input),
+    });
+}
+
+export function setDichVuStatusApi(id: number, active: boolean): Promise<ApiResponse<null>> {
+    return active
+        ? request<null>(`/${id}/activate`, { method: "POST" })
+        : request<null>(`/${id}`, { method: "DELETE" });
+}
+
+export function deleteDichVuApi(id: number): Promise<ApiResponse<null>> {
+    return request<null>(`/${id}/permanent`, { method: "DELETE" });
 }

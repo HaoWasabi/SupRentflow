@@ -79,7 +79,12 @@ async fn handle(state: AppState, mut multipart: Multipart, meter_type: &'static 
         if name == "file" {
             let content_type = field.content_type().map(str::to_string);
             match field.bytes().await {
-                Ok(b) => upload = Some(Upload { bytes: b.to_vec(), content_type }),
+                Ok(b) => {
+                    upload = Some(Upload {
+                        bytes: b.to_vec(),
+                        content_type,
+                    })
+                }
                 Err(e) => {
                     return json_response(
                         StatusCode::INTERNAL_SERVER_ERROR,
@@ -127,7 +132,11 @@ async fn handle(state: AppState, mut multipart: Multipart, meter_type: &'static 
 }
 
 fn detect_mime(upload: &Upload) -> String {
-    if let Some(ct) = upload.content_type.as_deref().filter(|c| c.starts_with("image/")) {
+    if let Some(ct) = upload
+        .content_type
+        .as_deref()
+        .filter(|c| c.starts_with("image/"))
+    {
         return ct.to_string();
     }
     let b = &upload.bytes;
@@ -170,7 +179,11 @@ fn build_prompt(opts: &MeterReadOptions) -> String {
     }
 }
 
-async fn read_meter(state: &AppState, upload: &Upload, opts: &MeterReadOptions) -> Result<String, String> {
+async fn read_meter(
+    state: &AppState,
+    upload: &Upload,
+    opts: &MeterReadOptions,
+) -> Result<String, String> {
     let api_key = state
         .config
         .gemini_api_key

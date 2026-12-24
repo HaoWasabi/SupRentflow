@@ -3,10 +3,10 @@
 --   * AUTO_INCREMENT cho tai_khoan.ma_tai_khoan (bản dump thiếu, Hibernate dùng IDENTITY)
 --   * bảng khoi_phuc_mat_khau (entity PasswordResetToken, không có trong dump)
 --   * bảng hop_dong_khach_thue (script migration cuối file dump)
---   * một bản ghi mặc định cho bảng giá dich_vu
+--   * danh mục dịch vụ theo chủ trọ và liên kết dịch vụ/hợp đồng
 -- Không cần các bảng batch_* (Spring Batch) nữa.
 --
--- Dùng cho CSDL MỚI. Nếu đã có CSDL của bản Java, chạy migrations/upgrade_from_java.sql.
+-- Dùng cho CSDL MỚI. Với CSDL hiện có, chỉ dùng migration phù hợp sau khi sao lưu.
 
 CREATE DATABASE IF NOT EXISTS so_tro_online CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci;
 USE so_tro_online;
@@ -26,7 +26,6 @@ CREATE TABLE IF NOT EXISTS `tai_khoan` (
   UNIQUE KEY `UK_tai_khoan_email` (`email`),
   UNIQUE KEY `UK_tai_khoan_ma_can_cuoc` (`ma_can_cuoc`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
-
 CREATE TABLE IF NOT EXISTS `khoi_phuc_mat_khau` (
   `id` bigint NOT NULL AUTO_INCREMENT,
   `token` varchar(255) NOT NULL,
@@ -38,7 +37,6 @@ CREATE TABLE IF NOT EXISTS `khoi_phuc_mat_khau` (
   UNIQUE KEY `UK_khoi_phuc_mat_khau_token` (`token`),
   KEY `IDX_khoi_phuc_mat_khau_email` (`email`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
-
 CREATE TABLE IF NOT EXISTS `phong` (
   `ma_phong` int NOT NULL AUTO_INCREMENT,
   `chieu_dai` decimal(38,2) DEFAULT NULL,
@@ -74,13 +72,20 @@ CREATE TABLE IF NOT EXISTS `khach_thue` (
 
 CREATE TABLE IF NOT EXISTS `dich_vu` (
   `ma_dich_vu` int NOT NULL AUTO_INCREMENT,
-  `don_gia_dien` decimal(38,2) DEFAULT NULL,
-  `don_gia_nuoc` decimal(38,2) DEFAULT NULL,
-  `don_gia_rac` decimal(38,2) DEFAULT NULL,
-  `don_gia_wifi` decimal(38,2) DEFAULT NULL,
-  `don_gia_cap` decimal(38,2) DEFAULT NULL,
-  `don_gia_khac` decimal(38,2) DEFAULT NULL,
-  PRIMARY KEY (`ma_dich_vu`)
+  `ten_dich_vu` varchar(120) NOT NULL,
+  `don_vi_tinh` varchar(40) NOT NULL,
+  `don_gia` decimal(38,2) NOT NULL,
+  `kieu_tinh` varchar(24) NOT NULL,
+  `trang_thai` varchar(24) NOT NULL DEFAULT 'hoatDong',
+  `ma_quan_ly` int NOT NULL,
+  `ngay_tao` timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `ngay_cap_nhat` timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (`ma_dich_vu`),
+  KEY `IDX_dich_vu_quan_ly_trang_thai` (`ma_quan_ly`, `trang_thai`),
+  CONSTRAINT `CK_dich_vu_don_gia` CHECK (`don_gia` >= 0),
+  CONSTRAINT `CK_dich_vu_kieu_tinh` CHECK (`kieu_tinh` IN ('CO_DINH', 'SO_LUONG', 'CHI_SO')),
+  CONSTRAINT `CK_dich_vu_trang_thai` CHECK (`trang_thai` IN ('hoatDong', 'daNgung')),
+  CONSTRAINT `FK_dich_vu_quan_ly` FOREIGN KEY (`ma_quan_ly`) REFERENCES `tai_khoan` (`ma_tai_khoan`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
 CREATE TABLE IF NOT EXISTS `hop_dong_phong` (
@@ -105,6 +110,27 @@ CREATE TABLE IF NOT EXISTS `hop_dong_phong` (
   KEY `FK_hop_dong_phong_quan_ly` (`ma_quan_ly`),
   CONSTRAINT `FK_hop_dong_phong_quan_ly` FOREIGN KEY (`ma_quan_ly`) REFERENCES `tai_khoan` (`ma_tai_khoan`),
   CONSTRAINT `FK_hop_dong_phong_phong` FOREIGN KEY (`ma_phong`) REFERENCES `phong` (`ma_phong`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+
+CREATE TABLE IF NOT EXISTS `hop_dong_dich_vu` (
+  `id` int NOT NULL AUTO_INCREMENT,
+  `ma_hop_dong_phong` int NOT NULL,
+  `ma_dich_vu` int NOT NULL,
+  `don_gia_thoa_thuan` decimal(38,2) NOT NULL,
+  `so_luong_mac_dinh` decimal(38,2) DEFAULT NULL,
+  `trang_thai` varchar(24) NOT NULL DEFAULT 'hoatDong',
+  `ngay_tao` timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `ngay_cap_nhat` timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `UK_hop_dong_dich_vu` (`ma_hop_dong_phong`, `ma_dich_vu`),
+  KEY `IDX_hop_dong_dich_vu_dich_vu` (`ma_dich_vu`),
+  CONSTRAINT `CK_hop_dong_dich_vu_gia` CHECK (`don_gia_thoa_thuan` >= 0),
+  CONSTRAINT `CK_hop_dong_dich_vu_so_luong` CHECK (`so_luong_mac_dinh` IS NULL OR `so_luong_mac_dinh` >= 0),
+  CONSTRAINT `CK_hop_dong_dich_vu_trang_thai` CHECK (`trang_thai` IN ('hoatDong', 'daNgung')),
+  CONSTRAINT `FK_hop_dong_dich_vu_hop_dong`
+    FOREIGN KEY (`ma_hop_dong_phong`) REFERENCES `hop_dong_phong` (`ma_hop_dong_phong`),
+  CONSTRAINT `FK_hop_dong_dich_vu_dich_vu`
+    FOREIGN KEY (`ma_dich_vu`) REFERENCES `dich_vu` (`ma_dich_vu`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
 CREATE TABLE IF NOT EXISTS `hop_dong_khach_thue` (
@@ -138,12 +164,34 @@ CREATE TABLE IF NOT EXISTS `su_dung_dich_vu` (
   `trang_thai` enum('daXoa','hoatDong') DEFAULT NULL,
   `phong_ma_phong` int DEFAULT NULL,
   `ma_quan_ly` int DEFAULT NULL,
+  `active_key` tinyint GENERATED ALWAYS AS (IF(`trang_thai` = 'daXoa', NULL, 1)) STORED,
   PRIMARY KEY (`id`),
+  UNIQUE KEY `UK_su_dung_dich_vu_phong_thang` (`phong_ma_phong`, `thang_nam`, `active_key`),
   CONSTRAINT `CK_sddv_dien` CHECK (`chi_so_dien_moi` IS NULL OR `chi_so_dien_cu` IS NULL OR `chi_so_dien_moi` >= `chi_so_dien_cu`),
   CONSTRAINT `CK_sddv_nuoc` CHECK (`chi_so_nuoc_moi` IS NULL OR `chi_so_nuoc_cu` IS NULL OR `chi_so_nuoc_moi` >= `chi_so_nuoc_cu`),
   KEY `FK_su_dung_dich_vu_phong` (`phong_ma_phong`),
   CONSTRAINT `FK_su_dung_dich_vu_phong` FOREIGN KEY (`phong_ma_phong`) REFERENCES `phong` (`ma_phong`),
   CONSTRAINT `FK_su_dung_dich_vu_quan_ly` FOREIGN KEY (`ma_quan_ly`) REFERENCES `tai_khoan` (`ma_tai_khoan`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+
+CREATE TABLE IF NOT EXISTS `su_dung_dich_vu_chi_tiet` (
+  `id` int NOT NULL AUTO_INCREMENT,
+  `id_su_dung_dich_vu` int NOT NULL,
+  `ma_dich_vu` int NOT NULL,
+  `so_luong` decimal(38,2) DEFAULT NULL,
+  `chi_so_cu` decimal(38,2) DEFAULT NULL,
+  `chi_so_moi` decimal(38,2) DEFAULT NULL,
+  `he_so` decimal(38,2) NOT NULL DEFAULT 1,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `UK_sddv_chi_tiet_dich_vu` (`id_su_dung_dich_vu`, `ma_dich_vu`),
+  KEY `IDX_sddv_chi_tiet_dich_vu` (`ma_dich_vu`),
+  CONSTRAINT `CK_sddv_chi_tiet_so_luong` CHECK (`so_luong` IS NULL OR `so_luong` >= 0),
+  CONSTRAINT `CK_sddv_chi_tiet_chi_so` CHECK (`chi_so_moi` IS NULL OR `chi_so_cu` IS NULL OR `chi_so_moi` >= `chi_so_cu`),
+  CONSTRAINT `CK_sddv_chi_tiet_he_so` CHECK (`he_so` >= 0),
+  CONSTRAINT `FK_sddv_chi_tiet_su_dung`
+    FOREIGN KEY (`id_su_dung_dich_vu`) REFERENCES `su_dung_dich_vu` (`id`) ON DELETE CASCADE,
+  CONSTRAINT `FK_sddv_chi_tiet_dich_vu`
+    FOREIGN KEY (`ma_dich_vu`) REFERENCES `dich_vu` (`ma_dich_vu`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
 CREATE TABLE IF NOT EXISTS `hoa_don` (
@@ -176,9 +224,14 @@ CREATE TABLE IF NOT EXISTS `chi_tiet_hoa_don` (
   `ten_dich_vu` varchar(255) DEFAULT NULL,
   `thanh_tien` decimal(38,2) DEFAULT NULL,
   `tien_thuc_te` decimal(38,2) DEFAULT NULL,
+  `ma_dich_vu` int DEFAULT NULL,
+  `don_vi_tinh` varchar(40) DEFAULT NULL,
   `ma_hoa_don` int DEFAULT NULL,
   PRIMARY KEY (`id`),
   KEY `FK_chi_tiet_hoa_don_hoa_don` (`ma_hoa_don`),
+  KEY `IDX_chi_tiet_hoa_don_dich_vu` (`ma_dich_vu`),
+  CONSTRAINT `FK_chi_tiet_hoa_don_dich_vu`
+    FOREIGN KEY (`ma_dich_vu`) REFERENCES `dich_vu` (`ma_dich_vu`) ON DELETE SET NULL,
   CONSTRAINT `FK_chi_tiet_hoa_don_hoa_don` FOREIGN KEY (`ma_hoa_don`) REFERENCES `hoa_don` (`ma_hoa_don`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
@@ -201,7 +254,54 @@ CREATE TABLE IF NOT EXISTS `phieu_thu` (
   CONSTRAINT `FK_phieu_thu_khach_thue` FOREIGN KEY (`ma_khach`) REFERENCES `khach_thue` (`ma_khach`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
--- Bảng giá mặc định (ứng dụng luôn dùng bản ghi đầu tiên)
-INSERT INTO `dich_vu` (`don_gia_dien`, `don_gia_nuoc`, `don_gia_rac`, `don_gia_wifi`, `don_gia_cap`, `don_gia_khac`)
-SELECT 3500, 15000, 50000, 100000, 150000, 0
-WHERE NOT EXISTS (SELECT 1 FROM `dich_vu`);
+CREATE TABLE IF NOT EXISTS `lich_su_du_doan_gia` (
+  `id` bigint NOT NULL AUTO_INCREMENT,
+  `ma_phong` int NOT NULL,
+  `ma_quan_ly` int NOT NULL,
+  `gia_hien_tai` decimal(38,2) DEFAULT NULL,
+  `gia_co_ban_tai_thoi_diem` decimal(38,2) DEFAULT NULL,
+  `gia_tham_chieu` decimal(38,2) DEFAULT NULL,
+  `gia_de_xuat` decimal(38,2) DEFAULT NULL,
+  `gia_thap` decimal(38,2) DEFAULT NULL,
+  `gia_cao` decimal(38,2) DEFAULT NULL,
+  `chenh_lech` decimal(38,2) DEFAULT NULL,
+  `chenh_lech_phan_tram` decimal(12,2) DEFAULT NULL,
+  `so_mau` int NOT NULL,
+  `mau_toi_thieu` int NOT NULL,
+  `nguong_giu_gia_phan_tram` decimal(8,2) NOT NULL,
+  `hanh_dong` varchar(24) NOT NULL,
+  `do_tin_cay` varchar(16) NOT NULL,
+  `pham_vi_du_lieu` varchar(48) NOT NULL,
+  `phuong_phap` varchar(48) NOT NULL,
+  `phien_ban_mo_hinh` varchar(32) NOT NULL,
+  `ty_le_lap_day_du_doan` decimal(5,2) DEFAULT NULL,
+  `insights` json NOT NULL,
+  `thoi_gian` datetime(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+  PRIMARY KEY (`id`),
+  KEY `IDX_lich_su_du_doan_gia_room_time` (`ma_quan_ly`, `ma_phong`, `thoi_gian`),
+  CONSTRAINT `FK_lich_su_du_doan_gia_phong`
+    FOREIGN KEY (`ma_phong`) REFERENCES `phong` (`ma_phong`),
+  CONSTRAINT `FK_lich_su_du_doan_gia_quan_ly`
+    FOREIGN KEY (`ma_quan_ly`) REFERENCES `tai_khoan` (`ma_tai_khoan`),
+  CONSTRAINT `CK_lich_su_du_doan_gia_so_mau` CHECK (`so_mau` >= 0 AND `mau_toi_thieu` > 0)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+
+CREATE TABLE IF NOT EXISTS `lich_su_gia_phong` (
+  `id` bigint NOT NULL AUTO_INCREMENT,
+  `ma_phong` int NOT NULL,
+  `ma_quan_ly` int NOT NULL,
+  `ma_lich_su_du_doan_gia` bigint DEFAULT NULL,
+  `gia_cu` decimal(38,2) DEFAULT NULL,
+  `gia_moi` decimal(38,2) DEFAULT NULL,
+  `ly_do` varchar(255) NOT NULL,
+  `thoi_gian` datetime(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+  PRIMARY KEY (`id`),
+  KEY `IDX_lich_su_gia_phong_owner_room_time` (`ma_quan_ly`, `ma_phong`, `thoi_gian`),
+  KEY `IDX_lich_su_gia_phong_recommendation` (`ma_lich_su_du_doan_gia`),
+  CONSTRAINT `FK_lich_su_gia_phong_phong`
+    FOREIGN KEY (`ma_phong`) REFERENCES `phong` (`ma_phong`),
+  CONSTRAINT `FK_lich_su_gia_phong_quan_ly`
+    FOREIGN KEY (`ma_quan_ly`) REFERENCES `tai_khoan` (`ma_tai_khoan`),
+  CONSTRAINT `FK_lich_su_gia_phong_du_doan`
+    FOREIGN KEY (`ma_lich_su_du_doan_gia`) REFERENCES `lich_su_du_doan_gia` (`id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;

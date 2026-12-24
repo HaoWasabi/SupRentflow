@@ -7,13 +7,14 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { useLanguageStore } from "@/zustand/language-tranlator";
 import { useTaiKhoanStore } from "@/zustand/taikhoan-store";
-import { Edit, Eye, Trash2, MapPin, Ruler, Package, User, DollarSign, Building, MoreHorizontal, Users } from "lucide-react";
+import { Edit, Eye, Trash2, MapPin, Ruler, Package, User, DollarSign, Building, MoreHorizontal, Users, Sparkles } from "lucide-react";
 import { useState } from "react";
 import { Room } from "../types/room-types";
 import { RoomFormAsDialog } from "./room-form-as-dialog";
 import { useToast } from "@/hook/useToast";
 import { Toast } from "@/components/toast";
 import { roomApi } from "../api/api-quan-ly-phong";
+import { RoomPriceRecommendationDialog } from "./room-price-recommendation-dialog";
 
 
 interface RoomCardProps {
@@ -28,6 +29,7 @@ export default function RoomCardComponent({ room, onUpdate, onDelete }: RoomCard
     const [isDeleting, setIsDeleting] = useState(false);
     const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
     const [viewDialogOpen, setViewDialogOpen] = useState(false);
+    const [priceRecommendationOpen, setPriceRecommendationOpen] = useState(false);
     const { toast, showSuccess, showError, removeToast } = useToast();
 
     // Helper function to get manager information
@@ -284,6 +286,16 @@ export default function RoomCardComponent({ room, onUpdate, onDelete }: RoomCard
 
                                         <DropdownMenuSeparator />
 
+                                        <DropdownMenuItem
+                                            onSelect={(event) => {
+                                                event.preventDefault();
+                                                setPriceRecommendationOpen(true);
+                                            }}
+                                        >
+                                            <Sparkles className="mr-2 h-4 w-4 text-indigo-600" />
+                                            {language === 'vi' ? 'AI đề xuất giá' : 'Price recommendation'}
+                                        </DropdownMenuItem>
+
                                         {/* Delete Action */}
                                         <DropdownMenuItem 
                                             onClick={() => setDeleteDialogOpen(true)}
@@ -528,8 +540,8 @@ export default function RoomCardComponent({ room, onUpdate, onDelete }: RoomCard
                         </DialogTitle>
                         <DialogDescription className="text-gray-600">
                             {language === 'vi' 
-                                ? `Bạn có chắc chắn muốn xóa vĩnh viễn phòng "${room.name}"? Hành động này không thể hoàn tác.`
-                                : `Are you sure you want to permanently delete room "${room.name}"? This action cannot be undone.`
+                                ? `Bạn có chắc chắn muốn xóa phòng "${room.name}" khỏi danh sách? Lịch sử hợp đồng và hóa đơn sẽ được giữ lại.`
+                                : `Are you sure you want to remove room "${room.name}" from the list? Contract and invoice history will be preserved.`
                             }
                         </DialogDescription>
                     </DialogHeader>
@@ -609,7 +621,7 @@ export default function RoomCardComponent({ room, onUpdate, onDelete }: RoomCard
                                             console.log('Error toast triggered');
                                         }, 100);
                                     }
-                                } catch (error: any) {
+                                } catch (error: unknown) {
                                     console.error('Unexpected error:', error);
                                     // Fallback error handling for any unexpected errors
                                     setDeleteDialogOpen(false);
@@ -632,6 +644,20 @@ export default function RoomCardComponent({ room, onUpdate, onDelete }: RoomCard
                 </DialogContent>
             </Dialog>
             
+            <RoomPriceRecommendationDialog
+                room={room}
+                open={priceRecommendationOpen}
+                onOpenChange={setPriceRecommendationOpen}
+                onApplied={() => {
+                    onUpdate?.();
+                    showSuccess(
+                        language === 'vi'
+                            ? 'Đã cập nhật giá cơ bản cho hợp đồng mới.'
+                            : 'Base rent updated for new contracts.',
+                    );
+                }}
+            />
+
             {/* Toast Component */}
             {toast && (
                 <Toast

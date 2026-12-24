@@ -28,7 +28,9 @@ async fn ensure(db: &MySqlPool, sql: &str, id: i32, user_id: i32, what: &str) ->
     if exists(db, sql, id, user_id).await? {
         Ok(())
     } else {
-        Err(AppError::not_found(format!("không tìm thấy {what} với id: {id}")))
+        Err(AppError::not_found(format!(
+            "không tìm thấy {what} với id: {id}"
+        )))
     }
 }
 

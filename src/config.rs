@@ -4,6 +4,8 @@
 
 use std::env;
 
+use rust_decimal::Decimal;
+
 /// Độ dài tối thiểu của `JWT_SECRET` (HS256 cần khóa >= 256 bit).
 const MIN_JWT_SECRET_LEN: usize = 32;
 
@@ -15,10 +17,14 @@ fn jwt_secret_from_env() -> Result<String, String> {
         "Thiếu JWT_SECRET. Tạo chuỗi ngẫu nhiên, vd: `openssl rand -base64 48`".to_string()
     })?;
     if secret.len() < MIN_JWT_SECRET_LEN {
-        return Err(format!("JWT_SECRET phải dài ít nhất {MIN_JWT_SECRET_LEN} ký tự"));
+        return Err(format!(
+            "JWT_SECRET phải dài ít nhất {MIN_JWT_SECRET_LEN} ký tự"
+        ));
     }
     if secret == LEGACY_PUBLIC_SECRET {
-        return Err("JWT_SECRET đang dùng giá trị mặc định công khai, hãy đổi sang chuỗi ngẫu nhiên".into());
+        return Err(
+            "JWT_SECRET đang dùng giá trị mặc định công khai, hãy đổi sang chuỗi ngẫu nhiên".into(),
+        );
     }
     Ok(secret)
 }
@@ -65,14 +71,51 @@ pub struct Config {
     pub google: Option<GoogleOAuthConfig>,
     pub pdf_font_path: Option<String>,
     pub auto_invoice_enabled: bool,
+    pub pricing_min_comparables: usize,
+    pub pricing_hold_threshold_percent: Decimal,
 }
 
 fn var(name: &str) -> Option<String> {
-    env::var(name).ok().map(|v| v.trim().to_string()).filter(|v| !v.is_empty())
+    env::var(name)
+        .ok()
+        .map(|v| v.trim().to_string())
+        .filter(|v| !v.is_empty())
 }
 
 fn var_any(names: &[&str]) -> Option<String> {
     names.iter().find_map(|n| var(n))
+}
+
+fn pricing_min_comparables() -> Result<usize, String> {
+    match var("PRICE_RECOMMENDATION_MIN_COMPARABLES") {
+        Some(value) => value
+            .parse::<usize>()
+            .ok()
+            .filter(|value| (1..=1000).contains(value))
+            .ok_or_else(|| {
+                "PRICE_RECOMMENDATION_MIN_COMPARABLES phải là số nguyên từ 1 đến 1000".into()
+            }),
+        None => Ok(3),
+    }
+}
+
+fn pricing_hold_threshold_percent() -> Result<Decimal, String> {
+    match var("PRICE_RECOMMENDATION_HOLD_THRESHOLD_PERCENT") {
+        Some(value) => {
+            let threshold = value.parse::<Decimal>().map_err(|_| {
+                "PRICE_RECOMMENDATION_HOLD_THRESHOLD_PERCENT phải là số thập phân hợp lệ"
+                    .to_string()
+            })?;
+            if threshold <= Decimal::ZERO || threshold > Decimal::from(100) {
+                return Err(
+                    "PRICE_RECOMMENDATION_HOLD_THRESHOLD_PERCENT phải lớn hơn 0 và tối đa 100"
+                        .into(),
+                );
+            }
+            Ok(threshold)
+        }
+        None => Ok(Decimal::from(5)),
+    }
 }
 
 /// Mã hóa phần user/password khi ghép URL kết nối MySQL.
@@ -102,7 +145,8 @@ impl Config {
         let database_url = var("DATABASE_URL")
             .or_else(database_url_from_spring)
             .ok_or_else(|| {
-                "Thiếu DATABASE_URL (vd: mysql://root:123456@localhost:3306/so_tro_online)".to_string()
+                "Thiếu DATABASE_URL (vd: mysql://root:123456@localhost:3306/so_tro_online)"
+                    .to_string()
             })?;
 
         let port = var_any(&["SERVER_PORT", "PORT"])
@@ -164,9 +208,8 @@ impl Config {
             (Some(client_id), Some(client_secret)) => Some(GoogleOAuthConfig {
                 client_id,
                 client_secret,
-                redirect_uri: var("GOOGLE_REDIRECT_URI").unwrap_or_else(|| {
-                    format!("http://localhost:{port}/login/oauth2/code/google")
-                }),
+                redirect_uri: var("GOOGLE_REDIRECT_URI")
+                    .unwrap_or_else(|| format!("http://localhost:{port}/login/oauth2/code/google")),
             }),
             _ => None,
         };
@@ -195,6 +238,8 @@ impl Config {
             auto_invoice_enabled: var("AUTO_INVOICE_ENABLED")
                 .map(|v| matches!(v.to_lowercase().as_str(), "1" | "true" | "yes"))
                 .unwrap_or(false),
+            pricing_min_comparables: pricing_min_comparables()?,
+            pricing_hold_threshold_percent: pricing_hold_threshold_percent()?,
         })
     }
 }

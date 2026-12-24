@@ -75,7 +75,9 @@ pub fn write_sheet(name: &str, headers: &[&str], rows: &[Vec<Cell>]) -> Result<V
                     sheet.write_number(r, c, *n).map_err(|e| e.to_string())?;
                 }
                 Cell::Text(s) => {
-                    sheet.write_string(r, c, s.as_str()).map_err(|e| e.to_string())?;
+                    sheet
+                        .write_string(r, c, s.as_str())
+                        .map_err(|e| e.to_string())?;
                 }
                 Cell::Empty => {}
             }

@@ -74,7 +74,9 @@ pub fn start(state: AppState) {
                 }
                 match hoa_don::generate_invoices_for_previous_month(&s).await {
                     Ok((created, skipped)) => {
-                        tracing::info!("Tạo hóa đơn tự động: {created} thành công, {skipped} bỏ qua")
+                        tracing::info!(
+                            "Tạo hóa đơn tự động: {created} thành công, {skipped} bỏ qua"
+                        )
                     }
                     Err(e) => tracing::error!("Lỗi tạo hóa đơn tự động: {e}"),
                 }

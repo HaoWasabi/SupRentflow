@@ -10,7 +10,11 @@ pub fn v2<T: Serialize>(message: &str, data: T) -> Json<Value> {
 }
 
 /// `ApiResponseV2` kèm mã HTTP.
-pub fn v2_status<T: Serialize>(status: StatusCode, message: &str, data: T) -> (StatusCode, Json<Value>) {
+pub fn v2_status<T: Serialize>(
+    status: StatusCode,
+    message: &str,
+    data: T,
+) -> (StatusCode, Json<Value>) {
     (status, v2(message, data))
 }
 

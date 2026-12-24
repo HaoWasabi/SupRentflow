@@ -28,11 +28,9 @@ pub struct PhoneCallBody {
 }
 
 fn twilio(state: &AppState) -> Result<&TwilioConfig, String> {
-    state
-        .config
-        .twilio
-        .as_ref()
-        .ok_or_else(|| "Chưa cấu hình Twilio (TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN, TWILIO_PHONE_NUMBER)".into())
+    state.config.twilio.as_ref().ok_or_else(|| {
+        "Chưa cấu hình Twilio (TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN, TWILIO_PHONE_NUMBER)".into()
+    })
 }
 
 fn calls_url(cfg: &TwilioConfig, call_id: Option<&str>) -> String {

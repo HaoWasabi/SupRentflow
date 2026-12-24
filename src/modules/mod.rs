@@ -10,6 +10,7 @@ pub mod khach_thue; // QuanLyKhachThue
 pub mod oauth; // QuanLyTaiKhoan (Google OAuth2)
 pub mod phieu_thu; // QuanLyPhieuThu
 pub mod phong; // QuanLyPhong
+pub mod room_pricing;
 pub mod su_dung_dich_vu; // QuanLyHopDongDichVu
 pub mod tai_khoan; // QuanLyTaiKhoan
 pub mod voice; // ChamSocKhachHang

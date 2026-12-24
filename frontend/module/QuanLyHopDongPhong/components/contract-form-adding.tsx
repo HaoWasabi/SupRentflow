@@ -19,7 +19,8 @@ import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { useLanguageStore } from "@/zustand/language-tranlator"
 import { Plus } from "lucide-react"
-import ServiceTable from "./service-table"
+import ContractServiceSelector from "./contract-service-selector"
+import type { ContractServiceRequest } from "@/module/QuanLyDichVuPhong/types/dich-vu-types"
 import { TenantSelectionTable } from "./tenant-selection-table"
 import { RoomSelectionDialog, type AvailableRoom } from "./room-selection-dialog"
 import { createContract, getAllActiveTenants } from "../api/api-quan-ly-hop-dong"
@@ -40,6 +41,7 @@ type LocalFormState = {
   dvWifi?: boolean
   dvCap?: boolean
   dvKhac?: boolean
+  dichVus: ContractServiceRequest[]
 }
 
 function parseYMD(s: string): Date {
@@ -76,6 +78,7 @@ export function ContractFormAsDialog({ onSuccess }: ContractFormAsDialogProps) {
     const [loading, setLoading] = useState(false)
     const [durationMonths, setDurationMonths] = useState<number | "">("")
     const [isCreating, setIsCreating] = useState(false)
+    const [serviceSelectionLoaded, setServiceSelectionLoaded] = useState(false)
 
     const [formData, setFormData] = useState<LocalFormState>({
       selectedTenantIds: [],
@@ -90,6 +93,7 @@ export function ContractFormAsDialog({ onSuccess }: ContractFormAsDialogProps) {
       dvWifi: false,
       dvCap: false,
       dvKhac: false,
+      dichVus: [],
     })
 
   const [errors, setErrors] = useState<Record<string, string>>({})
@@ -140,6 +144,8 @@ export function ContractFormAsDialog({ onSuccess }: ContractFormAsDialogProps) {
   const validateForm = (): boolean => {
     const newErrors: Record<string, string> = {};
 
+    if (!serviceSelectionLoaded)
+      newErrors.services = language === "vi" ? "Đang tải danh mục dịch vụ, vui lòng thử lại." : "The service catalog is still loading; please try again.";
     if (formData.selectedTenantIds.length === 0)
       newErrors.tenants = language === "vi" ? "Vui lòng chọn ít nhất một khách thuê" : "Please select at least one tenant";
 
@@ -214,10 +220,7 @@ export function ContractFormAsDialog({ onSuccess }: ContractFormAsDialogProps) {
         ngayKetThuc: computedEnd,
         tienPhong: formData.tienPhong ? Number(formData.tienPhong) : 0,
         tienCoc: formData.tienCoc ? Number(formData.tienCoc) : 0,
-        dvRac: !!formData.dvRac,
-        dvWifi: !!formData.dvWifi,
-        dvCap: !!formData.dvCap,
-        dvKhac: !!formData.dvKhac,
+        dichVus: formData.dichVus,
         trangThai: "hoatDong"
       };
 
@@ -247,6 +250,7 @@ export function ContractFormAsDialog({ onSuccess }: ContractFormAsDialogProps) {
           dvWifi: false,
           dvCap: false,
           dvKhac: false,
+          dichVus: [],
         });
         setDurationMonths("");
         setErrors({});
@@ -275,8 +279,9 @@ export function ContractFormAsDialog({ onSuccess }: ContractFormAsDialogProps) {
   };
 
 
-  const handleServiceChange = (services: Record<string, boolean>) => {
-    setFormData(prev => ({ ...prev, ...services }))
+  const handleServiceChange = (services: ContractServiceRequest[], initial?: boolean) => {
+    setFormData(prev => ({ ...prev, dichVus: services }))
+    if (initial) setServiceSelectionLoaded(true)
   }
 
   const handleTenantsChange = (tenantIds: number[]) => {
@@ -353,7 +358,10 @@ export function ContractFormAsDialog({ onSuccess }: ContractFormAsDialogProps) {
   }
 
   return (
-    <Dialog open={open} onOpenChange={setOpen}>
+    <Dialog open={open} onOpenChange={(nextOpen) => {
+      setOpen(nextOpen)
+      if (nextOpen) setServiceSelectionLoaded(false)
+    }}>
       <DialogTrigger asChild>
         <Button className="bg-gradient-to-r from-blue-500 to-indigo-600 hover:from-blue-600 hover:to-indigo-700 shadow-lg hover:shadow-xl transition-all duration-300">
           <Plus className="h-4 w-4 mr-2" />
@@ -612,10 +620,8 @@ export function ContractFormAsDialog({ onSuccess }: ContractFormAsDialogProps) {
                   <div className="space-y-3">
                     <Label className="text-sm font-semibold text-emerald-700">{language === "vi" ? "Dịch vụ bao gồm" : "Included Services"}</Label>
                     <div className="bg-emerald-50 p-4 rounded-md border border-emerald-200">
-                      <ServiceTable
-                        onChange={handleServiceChange}
-                        initialValues={{ dvRac: !!formData.dvRac, dvWifi: !!formData.dvWifi, dvCap: !!formData.dvCap, dvKhac: !!formData.dvKhac }}
-                      />
+                      <ContractServiceSelector onChange={handleServiceChange} />
+                      {errors.services && <p className="text-sm text-red-500">{errors.services}</p>}
                     </div>
                   </div>
                 </div>

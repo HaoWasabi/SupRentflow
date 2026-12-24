@@ -28,7 +28,8 @@ use crate::{
 
 pub const TRANG_THAI_PHONG: [&str; 4] = ["phongTrong", "hoatDong", "baoTri", "daXoa"];
 
-const PHONG_SELECT: &str = "SELECT p.ma_phong, tk.ho_ten AS ten_quan_ly, p.ma_quan_ly, p.ten_phong, \
+const PHONG_SELECT: &str =
+    "SELECT p.ma_phong, tk.ho_ten AS ten_quan_ly, p.ma_quan_ly, p.ten_phong, \
      p.loai_phong, p.dia_chi, p.chieu_dai, p.chieu_rong, p.vat_dung, p.gia_thue_co_ban, \
      p.so_luong_khach_toi_da, p.trang_thai \
      FROM phong p LEFT JOIN tai_khoan tk ON tk.ma_tai_khoan = p.ma_quan_ly";
@@ -53,7 +54,10 @@ pub struct Phong {
 
 pub async fn find_phong(db: &MySqlPool, id: i32) -> AppResult<Option<Phong>> {
     let sql = format!("{PHONG_SELECT} WHERE p.ma_phong = ?");
-    Ok(sqlx::query_as::<_, Phong>(&sql).bind(id).fetch_optional(db).await?)
+    Ok(sqlx::query_as::<_, Phong>(&sql)
+        .bind(id)
+        .fetch_optional(db)
+        .await?)
 }
 
 // ============================================================================
@@ -92,12 +96,19 @@ fn push_filter(qb: &mut QueryBuilder<'_, MySql>, f: &RoomFilter) {
     }
 }
 
-async fn list_rooms(db: &MySqlPool, f: &RoomFilter, limit: Option<(i64, i64)>) -> AppResult<Vec<Phong>> {
+async fn list_rooms(
+    db: &MySqlPool,
+    f: &RoomFilter,
+    limit: Option<(i64, i64)>,
+) -> AppResult<Vec<Phong>> {
     let mut qb = QueryBuilder::<MySql>::new(PHONG_SELECT);
     push_filter(&mut qb, f);
     qb.push(" ORDER BY p.ma_phong");
     if let Some((limit, offset)) = limit {
-        qb.push(" LIMIT ").push_bind(limit).push(" OFFSET ").push_bind(offset);
+        qb.push(" LIMIT ")
+            .push_bind(limit)
+            .push(" OFFSET ")
+            .push_bind(offset);
     }
     Ok(qb.build_query_as::<Phong>().fetch_all(db).await?)
 }
@@ -110,7 +121,12 @@ async fn count_rooms(db: &MySqlPool, f: &RoomFilter) -> AppResult<i64> {
     Ok(qb.build_query_scalar::<i64>().fetch_one(db).await?)
 }
 
-async fn paged_rooms(db: &MySqlPool, f: &RoomFilter, page: i64, size: i64) -> AppResult<PagedResponse<Phong>> {
+async fn paged_rooms(
+    db: &MySqlPool,
+    f: &RoomFilter,
+    page: i64,
+    size: i64,
+) -> AppResult<PagedResponse<Phong>> {
     let total = count_rooms(db, f).await?;
     let content = list_rooms(db, f, Some((size, page * size))).await?;
     Ok(PagedResponse::new(content, page, size, total))
@@ -215,29 +231,63 @@ pub fn router() -> Router<AppState> {
         )
 }
 
-async fn get_all(State(s): State<AppState>, user: AuthUser, Query(_q): Query<ListQuery>) -> AppResult<Json<Value>> {
-    let f = RoomFilter { manager_id: Some(user.id), ..Default::default() };
+async fn get_all(
+    State(s): State<AppState>,
+    user: AuthUser,
+    Query(_q): Query<ListQuery>,
+) -> AppResult<Json<Value>> {
+    let f = RoomFilter {
+        manager_id: Some(user.id),
+        ..Default::default()
+    };
     Ok(v2("success", list_rooms(&s.db, &f, None).await?))
 }
 
-async fn get_all_paged(State(s): State<AppState>, user: AuthUser, Query(q): Query<ListQuery>) -> AppResult<Json<Value>> {
+async fn get_all_paged(
+    State(s): State<AppState>,
+    user: AuthUser,
+    Query(q): Query<ListQuery>,
+) -> AppResult<Json<Value>> {
     let (page, size) = q.page_size();
-    let f = RoomFilter { manager_id: Some(user.id), ..Default::default() };
+    let f = RoomFilter {
+        manager_id: Some(user.id),
+        ..Default::default()
+    };
     Ok(v2("success", paged_rooms(&s.db, &f, page, size).await?))
 }
 
-async fn get_active(State(s): State<AppState>, user: AuthUser, Query(_q): Query<ListQuery>) -> AppResult<Json<Value>> {
-    let f = RoomFilter { manager_id: Some(user.id), exclude_deleted: true, ..Default::default() };
+async fn get_active(
+    State(s): State<AppState>,
+    user: AuthUser,
+    Query(_q): Query<ListQuery>,
+) -> AppResult<Json<Value>> {
+    let f = RoomFilter {
+        manager_id: Some(user.id),
+        exclude_deleted: true,
+        ..Default::default()
+    };
     Ok(v2("success", list_rooms(&s.db, &f, None).await?))
 }
 
-async fn get_active_paged(State(s): State<AppState>, user: AuthUser, Query(q): Query<ListQuery>) -> AppResult<Json<Value>> {
+async fn get_active_paged(
+    State(s): State<AppState>,
+    user: AuthUser,
+    Query(q): Query<ListQuery>,
+) -> AppResult<Json<Value>> {
     let (page, size) = q.page_size();
-    let f = RoomFilter { manager_id: Some(user.id), exclude_deleted: true, ..Default::default() };
+    let f = RoomFilter {
+        manager_id: Some(user.id),
+        exclude_deleted: true,
+        ..Default::default()
+    };
     Ok(v2("success", paged_rooms(&s.db, &f, page, size).await?))
 }
 
-async fn get_by_id(State(s): State<AppState>, user: AuthUser, Path(id): Path<i32>) -> AppResult<Json<Value>> {
+async fn get_by_id(
+    State(s): State<AppState>,
+    user: AuthUser,
+    Path(id): Path<i32>,
+) -> AppResult<Json<Value>> {
     own_room(&s.db, user.id, id).await?;
     let room = find_phong(&s.db, id)
         .await?
@@ -252,12 +302,21 @@ async fn find_active_room(db: &MySqlPool, id: i32) -> AppResult<Phong> {
         .ok_or_else(|| AppError::internal(format!("không tìm thấy phòng với id: {id}")))
 }
 
-async fn get_active_by_id(State(s): State<AppState>, user: AuthUser, Path(id): Path<i32>) -> AppResult<Json<Value>> {
+async fn get_active_by_id(
+    State(s): State<AppState>,
+    user: AuthUser,
+    Path(id): Path<i32>,
+) -> AppResult<Json<Value>> {
     own_room(&s.db, user.id, id).await?;
     Ok(v2("success", find_active_room(&s.db, id).await?))
 }
 
-async fn room_name_exists(db: &MySqlPool, ten_phong: &str, manager_id: i32, exclude_id: Option<i32>) -> AppResult<bool> {
+async fn room_name_exists(
+    db: &MySqlPool,
+    ten_phong: &str,
+    manager_id: i32,
+    exclude_id: Option<i32>,
+) -> AppResult<bool> {
     let count: i64 = sqlx::query_scalar(
         "SELECT COUNT(*) FROM phong WHERE ten_phong = ? AND ma_quan_ly = ? \
          AND trang_thai <> 'daXoa' AND (? IS NULL OR ma_phong <> ?)",
@@ -285,7 +344,9 @@ async fn create_room(
     }
     let status = parse_room_status(req.trang_thai.as_deref())?;
     if status == "hoatDong" {
-        return Err(AppError::bad_request("Phòng mới chỉ chuyển sang 'hoatDong' khi tạo hợp đồng thuê"));
+        return Err(AppError::bad_request(
+            "Phòng mới chỉ chuyển sang 'hoatDong' khi tạo hợp đồng thuê",
+        ));
     }
 
     let result = sqlx::query(
@@ -339,16 +400,44 @@ async fn update_room(
             "Phòng đang có hợp đồng hoạt động, không thể đổi trạng thái. Hãy thanh lý hợp đồng trước.",
         ));
     }
-    if has_contract == 0 && status == "hoatDong" && current.trang_thai.as_deref() != Some("hoatDong") {
+    if has_contract == 0
+        && status == "hoatDong"
+        && current.trang_thai.as_deref() != Some("hoatDong")
+    {
         return Err(AppError::bad_request(
             "Phòng chỉ chuyển sang 'hoatDong' khi tạo hợp đồng thuê",
         ));
     }
 
+    let mut tx = s.db.begin().await?;
+    let (old_base_rent,): (Option<Decimal>,) = sqlx::query_as(
+        "SELECT gia_thue_co_ban FROM phong \
+         WHERE ma_phong = ? AND ma_quan_ly = ? AND COALESCE(trang_thai, '') <> 'daXoa' FOR UPDATE",
+    )
+    .bind(id)
+    .bind(manager_id)
+    .fetch_optional(&mut *tx)
+    .await?
+    .ok_or_else(|| AppError::not_found(format!("không tìm thấy phòng với id: {id}")))?;
+
+    if old_base_rent != req.gia_thue_co_ban {
+        sqlx::query(
+            "INSERT INTO lich_su_gia_phong \
+             (ma_phong, ma_quan_ly, gia_cu, gia_moi, ly_do) \
+             VALUES (?, ?, ?, ?, 'Cập nhật thủ công từ màn hình phòng')",
+        )
+        .bind(id)
+        .bind(manager_id)
+        .bind(old_base_rent)
+        .bind(req.gia_thue_co_ban)
+        .execute(&mut *tx)
+        .await?;
+    }
+
     sqlx::query(
         "UPDATE phong SET loai_phong = ?, ten_phong = ?, dia_chi = ?, chieu_dai = ?, chieu_rong = ?, \
          vat_dung = ?, gia_thue_co_ban = ?, so_luong_khach_toi_da = ?, trang_thai = ?, ma_quan_ly = ? \
-         WHERE ma_phong = ?",
+         WHERE ma_phong = ? AND ma_quan_ly = ?",
     )
     .bind(&req.loai_phong)
     .bind(&req.ten_phong)
@@ -361,8 +450,10 @@ async fn update_room(
     .bind(status)
     .bind(manager_id)
     .bind(id)
-    .execute(&s.db)
+    .bind(manager_id)
+    .execute(&mut *tx)
     .await?;
+    tx.commit().await?;
 
     let room = find_phong(&s.db, id)
         .await?
@@ -370,13 +461,20 @@ async fn update_room(
     Ok(v2("success", room))
 }
 
-async fn delete_room(State(s): State<AppState>, user: AuthUser, Path(id): Path<i32>) -> AppResult<Json<Value>> {
+async fn delete_room(
+    State(s): State<AppState>,
+    user: AuthUser,
+    Path(id): Path<i32>,
+) -> AppResult<Json<Value>> {
     own_room(&s.db, user.id, id).await?;
-    let room = find_phong(&s.db, id)
-        .await?
-        .ok_or_else(|| AppError::internal(format!("không tìm thấy phòng với id: {id}")))?;
-
-    let status = room.trang_thai.clone().unwrap_or_default();
+    let mut tx = s.db.begin().await?;
+    let status = sqlx::query_scalar::<_, String>(
+        "SELECT COALESCE(trang_thai, '') FROM phong WHERE ma_phong = ? FOR UPDATE",
+    )
+    .bind(id)
+    .fetch_optional(&mut *tx)
+    .await?
+    .ok_or_else(|| AppError::not_found(format!("không tìm thấy phòng với id: {id}")))?;
     if status != "phongTrong" {
         let desc = match status.as_str() {
             "hoatDong" => "đang được thuê",
@@ -384,16 +482,30 @@ async fn delete_room(State(s): State<AppState>, user: AuthUser, Path(id): Path<i
             "daXoa" => "đã bị xóa",
             _ => "không ở trạng thái trống",
         };
-        return Err(AppError::internal(format!(
+        return Err(AppError::bad_request(format!(
             "Không thể xóa phòng vì phòng {desc} (trạng thái hiện tại: {status}). \
              Chỉ có thể xóa phòng khi phòng ở trạng thái 'phongTrong'."
         )));
     }
 
-    sqlx::query("DELETE FROM phong WHERE ma_phong = ?")
+    let active_contracts: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM hop_dong_phong WHERE ma_phong = ? AND trang_thai = 'hoatDong'",
+    )
+    .bind(id)
+    .fetch_one(&mut *tx)
+    .await?;
+    if active_contracts > 0 {
+        return Err(AppError::conflict(
+            "Không thể xóa phòng vì vẫn còn hợp đồng đang hoạt động. Hãy thanh lý hợp đồng trước.",
+        ));
+    }
+
+    sqlx::query("UPDATE phong SET trang_thai = 'daXoa' WHERE ma_phong = ? AND ma_quan_ly = ?")
         .bind(id)
-        .execute(&s.db)
+        .bind(user.id)
+        .execute(&mut *tx)
         .await?;
+    tx.commit().await?;
     Ok(v2("success", Value::Null))
 }
 
@@ -401,7 +513,11 @@ async fn delete_room(State(s): State<AppState>, user: AuthUser, Path(id): Path<i
 // Excel
 // ---------------------------------------------------------------------------
 
-async fn import_excel(State(s): State<AppState>, user: AuthUser, mut multipart: Multipart) -> AppResult<Json<Value>> {
+async fn import_excel(
+    State(s): State<AppState>,
+    user: AuthUser,
+    mut multipart: Multipart,
+) -> AppResult<Json<Value>> {
     let mut bytes = None;
     while let Some(field) = multipart
         .next_field()
@@ -437,14 +553,18 @@ async fn import_excel(State(s): State<AppState>, user: AuthUser, mut multipart: 
 async fn import_row(db: &MySqlPool, row: &[excel::Cell], manager_id: i32) -> AppResult<()> {
     let cell = |i: usize| row.get(i).cloned().unwrap_or(excel::Cell::Empty);
 
-    let ten_phong = cell(1).as_string().ok_or_else(|| AppError::bad_request("tên phòng"))?;
+    let ten_phong = cell(1)
+        .as_string()
+        .ok_or_else(|| AppError::bad_request("tên phòng"))?;
     if room_name_exists(db, &ten_phong, manager_id, None).await? {
         return Err(AppError::internal(format!("phòng đã tồn tại: {ten_phong}")));
     }
     let to_dec = |v: Option<f64>| v.and_then(|f| Decimal::try_from(f).ok());
     let status = parse_room_status(cell(8).as_string().as_deref())?;
     if status == "hoatDong" {
-        return Err(AppError::bad_request("Phòng import không thể ở trạng thái 'hoatDong' khi chưa có hợp đồng"));
+        return Err(AppError::bad_request(
+            "Phòng import không thể ở trạng thái 'hoatDong' khi chưa có hợp đồng",
+        ));
     }
 
     sqlx::query(
@@ -467,7 +587,10 @@ async fn import_row(db: &MySqlPool, row: &[excel::Cell], manager_id: i32) -> App
 }
 
 async fn export_excel(State(s): State<AppState>, user: AuthUser) -> AppResult<Response> {
-    let f = RoomFilter { manager_id: Some(user.id), ..Default::default() };
+    let f = RoomFilter {
+        manager_id: Some(user.id),
+        ..Default::default()
+    };
     let rooms = list_rooms(&s.db, &f, None).await?;
     let headers = [
         "Mã quản lý",
@@ -480,7 +603,10 @@ async fn export_excel(State(s): State<AppState>, user: AuthUser) -> AppResult<Re
         "Giá thuê cơ bản",
         "Trạng thái",
     ];
-    let to_f = |d: Option<Decimal>| d.map(|v| v.to_string().parse::<f64>().unwrap_or(0.0)).unwrap_or(0.0);
+    let to_f = |d: Option<Decimal>| {
+        d.map(|v| v.to_string().parse::<f64>().unwrap_or(0.0))
+            .unwrap_or(0.0)
+    };
     let rows: Vec<Vec<excel::Cell>> = rooms
         .into_iter()
         .map(|p| {
@@ -507,7 +633,10 @@ async fn export_excel(State(s): State<AppState>, user: AuthUser) -> AppResult<Re
                 header::CONTENT_TYPE,
                 "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
             ),
-            (header::CONTENT_DISPOSITION, "attachment; filename=phong.xlsx"),
+            (
+                header::CONTENT_DISPOSITION,
+                "attachment; filename=phong.xlsx",
+            ),
         ],
         bytes,
     )
@@ -518,7 +647,11 @@ async fn export_excel(State(s): State<AppState>, user: AuthUser) -> AppResult<Re
 // Tìm kiếm
 // ---------------------------------------------------------------------------
 
-async fn search(State(s): State<AppState>, user: AuthUser, Query(q): Query<ListQuery>) -> AppResult<Json<Value>> {
+async fn search(
+    State(s): State<AppState>,
+    user: AuthUser,
+    Query(q): Query<ListQuery>,
+) -> AppResult<Json<Value>> {
     let f = RoomFilter {
         manager_id: Some(user.id),
         exclude_deleted: true,
@@ -528,7 +661,11 @@ async fn search(State(s): State<AppState>, user: AuthUser, Query(q): Query<ListQ
     Ok(v2("success", list_rooms(&s.db, &f, Some((100, 0))).await?))
 }
 
-async fn search_paged(State(s): State<AppState>, user: AuthUser, Query(q): Query<ListQuery>) -> AppResult<Json<Value>> {
+async fn search_paged(
+    State(s): State<AppState>,
+    user: AuthUser,
+    Query(q): Query<ListQuery>,
+) -> AppResult<Json<Value>> {
     let (page, size) = q.page_size();
     // Trạng thái không hợp lệ thì bỏ qua (giống bản Java)
     let status = q
@@ -574,7 +711,11 @@ fn room_error(prefix: &str, e: AppError) -> Response {
 
 /// Bản Java truy vấn cột `hop_dong_phong.ma_khach_dai_dien` (không có trong schema).
 /// Bản Rust lấy khách đại diện qua bảng `hop_dong_khach_thue`.
-async fn room_tenants(State(s): State<AppState>, user: AuthUser, Path(room_id): Path<i32>) -> Response {
+async fn room_tenants(
+    State(s): State<AppState>,
+    user: AuthUser,
+    Path(room_id): Path<i32>,
+) -> Response {
     if let Err(e) = own_room(&s.db, user.id, room_id).await {
         return e.into_response();
     }
@@ -644,7 +785,9 @@ async fn do_add_tenant_to_room(
     .fetch_optional(&mut *tx)
     .await?;
     let Some((room_status, rent)) = room else {
-        return Err(AppError::not_found(format!("Room not found with ID: {room_id}")));
+        return Err(AppError::not_found(format!(
+            "Room not found with ID: {room_id}"
+        )));
     };
     if room_status.as_deref() != Some("phongTrong") {
         return Err(AppError::bad_request(format!(
@@ -668,7 +811,9 @@ async fn do_add_tenant_to_room(
             .fetch_optional(&mut *tx)
             .await?;
     let Some((status,)) = tenant_status else {
-        return Err(AppError::not_found(format!("Tenant not found with ID: {tenant_id}")));
+        return Err(AppError::not_found(format!(
+            "Tenant not found with ID: {tenant_id}"
+        )));
     };
     if status.as_deref() != Some("hoatDong") {
         return Err(AppError::bad_request(format!(
@@ -685,7 +830,9 @@ async fn do_add_tenant_to_room(
     .fetch_one(&mut *tx)
     .await?;
     if tenant_contracts > 0 {
-        return Err(AppError::bad_request("Khách thuê đang ở trong một hợp đồng khác"));
+        return Err(AppError::bad_request(
+            "Khách thuê đang ở trong một hợp đồng khác",
+        ));
     }
 
     let today = Local::now().date_naive();
@@ -741,7 +888,12 @@ async fn remove_tenant_from_room(
 
 /// Khách đại diện rời phòng: chấm dứt hợp đồng, đóng mọi quan hệ khách – hợp đồng
 /// và trả phòng (trong một transaction).
-async fn do_remove_tenant_from_room(s: &AppState, manager_id: i32, room_id: i32, tenant_id: i32) -> AppResult<()> {
+async fn do_remove_tenant_from_room(
+    s: &AppState,
+    manager_id: i32,
+    room_id: i32,
+    tenant_id: i32,
+) -> AppResult<()> {
     own_room(&s.db, manager_id, room_id).await?;
     let today = Local::now().date_naive();
     let mut tx = s.db.begin().await?;
@@ -757,7 +909,9 @@ async fn do_remove_tenant_from_room(s: &AppState, manager_id: i32, room_id: i32,
     .fetch_all(&mut *tx)
     .await?;
     if contract_ids.is_empty() {
-        return Err(AppError::not_found("No active contract found for tenant in this room"));
+        return Err(AppError::not_found(
+            "No active contract found for tenant in this room",
+        ));
     }
 
     for id in &contract_ids {

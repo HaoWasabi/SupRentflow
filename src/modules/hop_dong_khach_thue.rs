@@ -105,9 +105,13 @@ async fn lock_contract(
     .bind(contract_id)
     .fetch_optional(&mut **tx)
     .await?;
-    let (status, room, max) =
-        row.ok_or_else(|| AppError::not_found(format!("Contract not found with id: {contract_id}")))?;
-    Ok((status, room, max.filter(|m| *m > 0).unwrap_or(DEFAULT_MAX_TENANTS)))
+    let (status, room, max) = row
+        .ok_or_else(|| AppError::not_found(format!("Contract not found with id: {contract_id}")))?;
+    Ok((
+        status,
+        room,
+        max.filter(|m| *m > 0).unwrap_or(DEFAULT_MAX_TENANTS),
+    ))
 }
 
 async fn count_active_tx(tx: &mut Transaction<'_, MySql>, contract_id: i32) -> AppResult<i64> {
@@ -120,7 +124,11 @@ async fn count_active_tx(tx: &mut Transaction<'_, MySql>, contract_id: i32) -> A
 }
 
 /// Khách đang ở trong một hợp đồng hoạt động khác (khác `except_contract`) hay không.
-pub async fn tenant_in_other_contract<'e, E>(exec: E, tenant_id: i32, except_contract: i32) -> AppResult<bool>
+pub async fn tenant_in_other_contract<'e, E>(
+    exec: E,
+    tenant_id: i32,
+    except_contract: i32,
+) -> AppResult<bool>
 where
     E: sqlx::Executor<'e, Database = MySql>,
 {
@@ -163,7 +171,11 @@ pub async fn insert_contract_tenant(
 /// Thêm khách vào hợp đồng đang hoạt động; khách đầu tiên (hoặc khi chưa có đại diện)
 /// thành khách đại diện. Giới hạn số khách lấy từ sức chứa của phòng.
 /// Trả về số khách tối đa đã áp dụng.
-pub async fn add_tenant_to_contract(db: &MySqlPool, contract_id: i32, tenant_id: i32) -> AppResult<i32> {
+pub async fn add_tenant_to_contract(
+    db: &MySqlPool,
+    contract_id: i32,
+    tenant_id: i32,
+) -> AppResult<i32> {
     let mut tx = db.begin().await?;
     let (status, _room, max_tenants) = lock_contract(&mut tx, contract_id).await?;
     if status.as_deref() != Some("hoatDong") {
@@ -176,7 +188,9 @@ pub async fn add_tenant_to_contract(db: &MySqlPool, contract_id: i32, tenant_id:
             .fetch_optional(&mut *tx)
             .await?;
     if !tenant.is_some_and(|(st,)| st.as_deref() == Some("hoatDong")) {
-        return Err(AppError::bad_request(format!("Active tenant not found with ID: {tenant_id}")));
+        return Err(AppError::bad_request(format!(
+            "Active tenant not found with ID: {tenant_id}"
+        )));
     }
 
     let already: i64 = sqlx::query_scalar(
@@ -191,7 +205,9 @@ pub async fn add_tenant_to_contract(db: &MySqlPool, contract_id: i32, tenant_id:
         return Err(AppError::bad_request("Tenant is already in this contract"));
     }
     if tenant_in_other_contract(&mut *tx, tenant_id, contract_id).await? {
-        return Err(AppError::bad_request("Tenant is already in another active contract"));
+        return Err(AppError::bad_request(
+            "Tenant is already in another active contract",
+        ));
     }
     if count_active_tx(&mut tx, contract_id).await? >= i64::from(max_tenants) {
         return Err(AppError::bad_request(format!(
@@ -214,7 +230,11 @@ pub async fn add_tenant_to_contract(db: &MySqlPool, contract_id: i32, tenant_id:
 
 /// Cho khách rời hợp đồng. Nếu là đại diện thì chuyển đại diện sang khách khác;
 /// nếu là khách cuối cùng thì chấm dứt hợp đồng và trả phòng. Tất cả trong một transaction.
-pub async fn remove_tenant_from_contract(db: &MySqlPool, contract_id: i32, tenant_id: i32) -> AppResult<()> {
+pub async fn remove_tenant_from_contract(
+    db: &MySqlPool,
+    contract_id: i32,
+    tenant_id: i32,
+) -> AppResult<()> {
     let mut tx = db.begin().await?;
     let (status, room_id, _) = lock_contract(&mut tx, contract_id).await?;
 
@@ -252,7 +272,9 @@ pub async fn remove_tenant_from_contract(db: &MySqlPool, contract_id: i32, tenan
     }
 
     if count_active_tx(&mut tx, contract_id).await? == 0 && status.as_deref() == Some("hoatDong") {
-        tracing::info!("Khách cuối cùng rời hợp đồng {contract_id}: chấm dứt hợp đồng và trả phòng");
+        tracing::info!(
+            "Khách cuối cùng rời hợp đồng {contract_id}: chấm dứt hợp đồng và trả phòng"
+        );
         // Chấm dứt sớm: cắt ngày kết thúc về hôm nay; tiền cọc quyết toán sau bằng thanh lý
         sqlx::query(
             "UPDATE hop_dong_phong SET trang_thai = 'daXoa', \
@@ -276,7 +298,10 @@ pub async fn remove_tenant_from_contract(db: &MySqlPool, contract_id: i32, tenan
 }
 
 /// Danh sách quan hệ hợp đồng đang hiệu lực của một khách.
-pub async fn tenant_active_contracts(db: &MySqlPool, tenant_id: i32) -> AppResult<Vec<ContractTenant>> {
+pub async fn tenant_active_contracts(
+    db: &MySqlPool,
+    tenant_id: i32,
+) -> AppResult<Vec<ContractTenant>> {
     let sql = format!(
         "{CONTRACT_TENANT_SELECT} JOIN hop_dong_phong hdp ON hdp.ma_hop_dong_phong = hdkt.ma_hop_dong_phong \
          WHERE hdkt.ma_khach = ? AND hdkt.trang_thai = 'hoatDong' AND hdp.trang_thai = 'hoatDong'"
@@ -345,7 +370,8 @@ pub async fn update_main_tenant(db: &MySqlPool, contract_id: i32, tenant_id: i32
     .bind(tenant_id)
     .fetch_optional(&mut *tx)
     .await?;
-    let (target_id,) = target.ok_or_else(|| AppError::bad_request("Tenant not found in this contract"))?;
+    let (target_id,) =
+        target.ok_or_else(|| AppError::bad_request("Tenant not found in this contract"))?;
 
     sqlx::query(
         "UPDATE hop_dong_khach_thue SET la_khach_dai_dien = (ma_hop_dong_khach_thue = ?) \
@@ -370,8 +396,14 @@ pub fn router() -> Router<AppState> {
             "/contract/:contract_id/tenants/:tenant_id",
             post(add_tenant).delete(remove_tenant),
         )
-        .route("/contract/:contract_id/main-tenant/:tenant_id", put(set_main_tenant))
-        .route("/tenants/:tenant_id/active-contracts", get(check_tenant_contracts))
+        .route(
+            "/contract/:contract_id/main-tenant/:tenant_id",
+            put(set_main_tenant),
+        )
+        .route(
+            "/tenants/:tenant_id/active-contracts",
+            get(check_tenant_contracts),
+        )
         .route("/available-tenants", get(get_available_tenants))
         .route("/room/:room_id/tenants", get(get_room_tenants))
         .route("/all", get(get_all))
@@ -386,12 +418,20 @@ fn access_error(e: AppError) -> Response {
     error(StatusCode::NOT_FOUND, e.message())
 }
 
-async fn get_contract_tenants(State(s): State<AppState>, user: AuthUser, Path(contract_id): Path<i32>) -> Response {
+async fn get_contract_tenants(
+    State(s): State<AppState>,
+    user: AuthUser,
+    Path(contract_id): Path<i32>,
+) -> Response {
     if let Err(e) = own_contract(&s.db, user.id, contract_id).await {
         return access_error(e);
     }
     match contract_tenants(&s.db, contract_id).await {
-        Ok(list) => v2("success", list.iter().map(ContractTenant::to_json).collect::<Vec<_>>()).into_response(),
+        Ok(list) => v2(
+            "success",
+            list.iter().map(ContractTenant::to_json).collect::<Vec<_>>(),
+        )
+        .into_response(),
         Err(e) => error(
             StatusCode::BAD_REQUEST,
             format!("Error fetching contract tenants: {}", e.message()),
@@ -417,7 +457,11 @@ async fn add_tenant(
     }
 }
 
-async fn remove_tenant(State(s): State<AppState>, user: AuthUser, Path((contract_id, tenant_id)): Path<(i32, i32)>) -> Response {
+async fn remove_tenant(
+    State(s): State<AppState>,
+    user: AuthUser,
+    Path((contract_id, tenant_id)): Path<(i32, i32)>,
+) -> Response {
     if let Err(e) = own_contract(&s.db, user.id, contract_id).await {
         return access_error(e);
     }
@@ -427,7 +471,11 @@ async fn remove_tenant(State(s): State<AppState>, user: AuthUser, Path((contract
     }
 }
 
-async fn set_main_tenant(State(s): State<AppState>, user: AuthUser, Path((contract_id, tenant_id)): Path<(i32, i32)>) -> Response {
+async fn set_main_tenant(
+    State(s): State<AppState>,
+    user: AuthUser,
+    Path((contract_id, tenant_id)): Path<(i32, i32)>,
+) -> Response {
     if let Err(e) = own_contract(&s.db, user.id, contract_id).await {
         return access_error(e);
     }
@@ -437,7 +485,11 @@ async fn set_main_tenant(State(s): State<AppState>, user: AuthUser, Path((contra
     }
 }
 
-async fn check_tenant_contracts(State(s): State<AppState>, user: AuthUser, Path(tenant_id): Path<i32>) -> Response {
+async fn check_tenant_contracts(
+    State(s): State<AppState>,
+    user: AuthUser,
+    Path(tenant_id): Path<i32>,
+) -> Response {
     if let Err(e) = own_tenant(&s.db, user.id, tenant_id).await {
         return access_error(e);
     }
@@ -479,7 +531,11 @@ async fn get_available_tenants(State(s): State<AppState>, user: AuthUser) -> Res
 }
 
 /// Bản Java trả danh sách rỗng ở endpoint này; bản Rust trả dữ liệu thật.
-async fn get_room_tenants(State(s): State<AppState>, user: AuthUser, Path(room_id): Path<i32>) -> Response {
+async fn get_room_tenants(
+    State(s): State<AppState>,
+    user: AuthUser,
+    Path(room_id): Path<i32>,
+) -> Response {
     if let Err(e) = own_room(&s.db, user.id, room_id).await {
         return access_error(e);
     }
@@ -514,7 +570,11 @@ struct DetailRow {
     trang_thai: Option<String>,
 }
 
-async fn get_all(State(s): State<AppState>, user: AuthUser, Query(q): Query<PageQuery>) -> Response {
+async fn get_all(
+    State(s): State<AppState>,
+    user: AuthUser,
+    Query(q): Query<PageQuery>,
+) -> Response {
     let (page, size) = normalize_page(q.page.map(i64::from), q.size.map(i64::from), 10);
     match all_with_details(&s.db, user.id, page, size).await {
         Ok(v) => v2("success", v).into_response(),
@@ -525,7 +585,12 @@ async fn get_all(State(s): State<AppState>, user: AuthUser, Query(q): Query<Page
     }
 }
 
-async fn all_with_details(db: &MySqlPool, manager_id: i32, page: i64, size: i64) -> AppResult<Value> {
+async fn all_with_details(
+    db: &MySqlPool,
+    manager_id: i32,
+    page: i64,
+    size: i64,
+) -> AppResult<Value> {
     let total: i64 = sqlx::query_scalar(
         "SELECT COUNT(*) FROM hop_dong_khach_thue hdkt \
          JOIN hop_dong_phong hdp ON hdp.ma_hop_dong_phong = hdkt.ma_hop_dong_phong \

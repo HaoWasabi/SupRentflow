@@ -281,6 +281,38 @@ export default function InvoiceDetailDialog({ invoiceId, children }: InvoiceDeta
                             </CardContent>
                         </Card>
 
+                        {invoice.chiTietHoaDons && invoice.chiTietHoaDons.length > 0 && (
+                            <Card className="border-0 rounded-2xl bg-white/80 shadow-lg">
+                                <CardHeader>
+                                    <CardTitle>{language === "vi" ? "Chi tiết dịch vụ" : "Service line items"}</CardTitle>
+                                </CardHeader>
+                                <CardContent className="overflow-x-auto">
+                                    <table className="w-full min-w-[600px] text-sm">
+                                        <thead>
+                                            <tr className="border-b text-left text-muted-foreground">
+                                                <th className="p-3">{language === "vi" ? "Dịch vụ" : "Service"}</th>
+                                                <th className="p-3 text-right">{language === "vi" ? "Số lượng" : "Quantity"}</th>
+                                                <th className="p-3">{language === "vi" ? "Đơn vị" : "Unit"}</th>
+                                                <th className="p-3 text-right">{language === "vi" ? "Đơn giá" : "Rate"}</th>
+                                                <th className="p-3 text-right">{language === "vi" ? "Thành tiền" : "Amount"}</th>
+                                            </tr>
+                                        </thead>
+                                        <tbody>
+                                            {invoice.chiTietHoaDons.map((detail) => (
+                                                <tr key={detail.id} className="border-b last:border-0">
+                                                    <td className="p-3 font-medium">{detail.tenDichVu}</td>
+                                                    <td className="p-3 text-right">{detail.soLuong.toLocaleString("vi-VN")}</td>
+                                                    <td className="p-3">{detail.donViTinh || "—"}</td>
+                                                    <td className="p-3 text-right">{detail.donGia.toLocaleString("vi-VN")} ₫</td>
+                                                    <td className="p-3 text-right font-semibold">{detail.thanhTien.toLocaleString("vi-VN")} ₫</td>
+                                                </tr>
+                                            ))}
+                                        </tbody>
+                                    </table>
+                                </CardContent>
+                            </Card>
+                        )}
+
                         {/* Additional Information */}
                         <Card className="border-0 rounded-2xl bg-white/80 backdrop-blur-sm shadow-lg">
                             <CardHeader className="pb-4">
@@ -349,7 +381,7 @@ export default function InvoiceDetailDialog({ invoiceId, children }: InvoiceDeta
                                             className="bg-gradient-to-r from-blue-500 to-indigo-600 hover:from-blue-600 hover:to-indigo-700 text-white border-0 rounded-xl shadow-lg font-medium transition-all duration-200"
                                         >
                                             <Download className="h-4 w-4 mr-2" />
-                                            {language === "vi" ? "Tải PDF" : "Download PDF"}
+                                            {language === "vi" ? "Tải phiếu thu (PDF)" : "Download receipt (PDF)"}
                                         </Button>
                                         
                                         <DialogClose asChild>

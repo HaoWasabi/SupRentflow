@@ -313,7 +313,7 @@ export default function InvoiceCardComponent({ invoice, onDelete }: InvoiceCardP
                       className="rounded-lg hover:bg-blue-50 text-blue-700 font-medium"
                     >
                       <Download className="h-4 w-4 mr-2" />
-                      {language === "vi" ? "Tải file PDF" : "Download PDF"}
+                      {language === "vi" ? "Tải phiếu thu (PDF)" : "Download receipt (PDF)"}
                     </DropdownMenuItem>
                     
                     <DropdownMenuSeparator />

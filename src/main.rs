@@ -45,7 +45,13 @@ fn cors_layer(cfg: &Config) -> CorsLayer {
     CorsLayer::new()
         .allow_origin(AllowOrigin::list(origins))
         .allow_credentials(true)
-        .allow_methods([Method::GET, Method::POST, Method::PUT, Method::DELETE, Method::OPTIONS])
+        .allow_methods([
+            Method::GET,
+            Method::POST,
+            Method::PUT,
+            Method::DELETE,
+            Method::OPTIONS,
+        ])
         .allow_headers([
             header::AUTHORIZATION,
             header::CONTENT_TYPE,
@@ -73,9 +79,13 @@ fn build_router(state: AppState) -> Router {
         .nest("/api/service-using", su_dung_dich_vu::router())
         .nest("/api/invoice", hoa_don::router())
         .nest("/api/receipt", phieu_thu::router())
+        .nest("/api/room-pricing", room_pricing::router())
         .nest("/api/v1/voice", voice::router())
         .merge(doc_dong_ho::router())
-        .route_layer(middleware::from_fn_with_state(state.clone(), auth::require_auth));
+        .route_layer(middleware::from_fn_with_state(
+            state.clone(),
+            auth::require_auth,
+        ));
 
     // Route công khai: `/api/auth/**`, `/api/chatbot/**`, OAuth2
     let public = Router::new()

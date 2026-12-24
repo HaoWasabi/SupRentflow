@@ -24,8 +24,6 @@ import { Plus, Search, User, Home, Calendar, FileText } from "lucide-react"
 import { createInvoice } from "../api/api-quan-ly-hoa-don"
 import { getAllContracts } from "@/module/QuanLyHopDongPhong/api/api-quan-ly-hop-dong"
 import { fetchTenants } from "@/module/QuanLyKhachThue/api/api-tenant"
-import { getDichVuApi } from "@/module/QuanLyDichVuPhong/api/api-quan-ly-dich-vu-phong"
-import { getUtilityUsageByRoom } from "@/module/QuanLyDichVuPhong/api/api-utility-usage"
 import { useToast } from "@/hook/useToast"
 import { Toast } from "@/components/toast"
 
@@ -98,13 +96,9 @@ interface ContractInfo {
 }
 
 type LocalFormState = {
-    maKhachThue: string | number | ""
     maHopDongPhong: string | number | ""
     thang: string
     nam: string
-    tienPhong?: string
-    tienDichVu?: string
-    chiTietHoaDons?: any[]
     noiDung?: string
 }
 
@@ -120,16 +114,10 @@ export function InvoiceFormAsDialog({ onSuccess }: { onSuccess?: () => void }) {
     const [contracts, setContracts] = useState<ContractInfo[]>([])
     const [tenants, setTenants] = useState<any[]>([])
     const [isLoadingData, setIsLoadingData] = useState(false)
-    const [isCalculatingService, setIsCalculatingService] = useState(false)
-    const [servicePricing, setServicePricing] = useState<any>(null)
     const [formData, setFormData] = useState<LocalFormState>({
-        maKhachThue: "",
         maHopDongPhong: "",
         thang: "",
         nam: "",
-        tienPhong: "",
-        tienDichVu: "",
-        chiTietHoaDons: [],
         noiDung: "",
     })
     const [errors, setErrors] = useState<Record<string, string>>({})
@@ -142,32 +130,15 @@ export function InvoiceFormAsDialog({ onSuccess }: { onSuccess?: () => void }) {
             try {
                 setIsLoadingData(true);
                 
-                // Fetch contracts data and service pricing
-                console.log('=== INVOICE FORM DEBUG START ===');
-                const [contractsResponse, servicePricingResponse] = await Promise.all([
-                    getAllContracts(),
-                    getDichVuApi().catch(error => {
-                        console.warn('Service pricing API not available:', error);
-                        return null;
-                    })
-                ]);
-                console.log('Contracts API response:', contractsResponse);
-                console.log('Service pricing response:', servicePricingResponse);
-                
-                // Set service pricing
-                if (servicePricingResponse?.data) {
-                    setServicePricing(servicePricingResponse.data);
-                }
+                const contractsResponse = await getAllContracts();
                 
                 let tenantsResponse;
                 try {
                     tenantsResponse = await fetchTenants();
-                    console.log('Tenants API response:', tenantsResponse);
                 } catch (tenantError) {
                     console.warn('Tenant API not available, using contract data only:', tenantError);
                     tenantsResponse = { status: 'success', data: [] };
                 }
-                console.log('=== INVOICE FORM DEBUG END ===');
 
                 // Handle contract response structure: { message: 'success', data: [...] }
                 const isContractSuccess = contractsResponse.message === 'success' || contractsResponse.status === 'success';
@@ -180,13 +151,6 @@ export function InvoiceFormAsDialog({ onSuccess }: { onSuccess?: () => void }) {
                     : [];
                 
                 if (isContractSuccess && contractData.length > 0) {
-                    // Debug: Log the structure of the first contract
-                    console.log('Sample contract structure:', Object.keys(contractData[0]));
-                        
-                    if (tenantData.length > 0) {
-                        console.log('Sample tenant structure:', Object.keys(tenantData[0]));
-                    }
-                    
                     // Filter only active contracts
                     const activeContracts = contractData.filter(
                         (contract: any) => {
@@ -283,13 +247,6 @@ export function InvoiceFormAsDialog({ onSuccess }: { onSuccess?: () => void }) {
         fetchData();
     }, [open, language, showError]);
 
-    // Auto-calculate service cost when month/year changes and contract is selected
-    useEffect(() => {
-        if (selectedContract && formData.thang && formData.nam && servicePricing) {
-            calculateAndSetServiceCost(selectedContract.maPhong, formData.thang, formData.nam);
-        }
-    }, [formData.thang, formData.nam, selectedContract, servicePricing]);
-
     // Filter contracts based on search query
     const filteredContracts = useMemo(() => {
         if (!searchQuery.trim()) {
@@ -344,9 +301,6 @@ export function InvoiceFormAsDialog({ onSuccess }: { onSuccess?: () => void }) {
         
         // Validate required properties
         const contractId = contract.maHopDongPhong || contract.id;
-        const tenantId = contract.maKhachDaiDien || contract.maKhachThue;
-        const rentAmount = contract.tienPhong || contract.rentAmount || contract.gia;
-        
         if (!contractId) {
             console.warn('Contract missing ID:', contract);
             showError(language === 'vi' ? 'Hợp đồng thiếu mã ID' : 'Contract missing ID');
@@ -357,125 +311,14 @@ export function InvoiceFormAsDialog({ onSuccess }: { onSuccess?: () => void }) {
         setFormData(prev => ({
             ...prev,
             maHopDongPhong: contractId,
-            maKhachThue: tenantId || '',
-            tienPhong: (rentAmount || 0).toString()
         }));
-        
-        // Auto-calculate service cost if month and year are selected
-        if (formData.thang && formData.nam) {
-            calculateAndSetServiceCost(contract.maPhong, formData.thang, formData.nam);
-        }
     }
     
-    // Helper function to calculate and set service cost
-    const calculateAndSetServiceCost = async (maPhong: string | number, month: string, year: string) => {
-        const roomId = typeof maPhong === 'string' ? parseInt(maPhong) : maPhong;
-        if (!roomId || !month || !year) return;
-        
-        const serviceCost = await calculateServiceCost(roomId, month, year);
-        setFormData(prev => ({
-            ...prev,
-            tienDichVu: serviceCost.toString()
-        }));
-    };
-
-    // Calculate service cost automatically based on utility usage and service pricing
-    const calculateServiceCost = async (maPhong: number, month: string, year: string) => {
-        if (!servicePricing || !maPhong || !month || !year) {
-            console.log('Missing data for service calculation:', { servicePricing, maPhong, month, year });
-            return 0;
-        }
-
-        try {
-            setIsCalculatingService(true);
-            console.log('Calculating service cost for room:', maPhong, 'month:', month, 'year:', year);
-            
-            // Get utility usage for the room
-            const utilityResponse = await getUtilityUsageByRoom(maPhong);
-            console.log('Utility usage response:', utilityResponse);
-            
-            if (!utilityResponse?.data || !Array.isArray(utilityResponse.data)) {
-                console.log('No utility usage data found');
-                return 0;
-            }
-
-            // Find utility usage for the specific month/year
-            const targetDate = `${year}-${month.padStart(2, '0')}`;
-            console.log('Looking for utility data for date:', targetDate);
-            
-            const monthlyUsage = utilityResponse.data.find((usage: any) => {
-                const usageDate = new Date(usage.thangNam).toISOString().slice(0, 7);
-                return usageDate === targetDate;
-            });
-
-            console.log('Found monthly usage:', monthlyUsage);
-
-            if (!monthlyUsage) {
-                console.log('No utility usage found for the specified month');
-                showError(language === 'vi' 
-                    ? 'Chưa có dữ liệu chỉ số điện nước cho tháng này. Vui lòng nhập chỉ số trước khi tạo hóa đơn.'
-                    : 'No utility readings found for this month. Please enter utility readings first.');
-                return 0;
-            }
-
-            // Calculate consumption
-            const electricityUsage = Math.max(0, (monthlyUsage.chiSoDienMoi || 0) - (monthlyUsage.chiSoDienCu || 0));
-            const waterUsage = Math.max(0, (monthlyUsage.chiSoNuocMoi || 0) - (monthlyUsage.chiSoNuocCu || 0));
-
-            console.log('Usage calculated:', { electricityUsage, waterUsage });
-            console.log('Service pricing:', servicePricing);
-
-            // Calculate costs based on usage and pricing
-            let totalServiceCost = 0;
-            
-            // Electricity cost
-            if (electricityUsage > 0 && servicePricing.donGiaDien) {
-                totalServiceCost += electricityUsage * servicePricing.donGiaDien;
-            }
-            
-            // Water cost
-            if (waterUsage > 0 && servicePricing.donGiaNuoc) {
-                totalServiceCost += waterUsage * servicePricing.donGiaNuoc;
-            }
-            
-            // Fixed services (garbage, wifi, cable) - typically charged monthly
-            if (servicePricing.donGiaRac) {
-                totalServiceCost += servicePricing.donGiaRac;
-            }
-            
-            if (servicePricing.donGiaWifi) {
-                totalServiceCost += servicePricing.donGiaWifi;
-            }
-            
-            if (servicePricing.donGiaCap) {
-                totalServiceCost += servicePricing.donGiaCap;
-            }
-            
-            if (servicePricing.donGiaKhac) {
-                totalServiceCost += servicePricing.donGiaKhac;
-            }
-
-            console.log('Total service cost calculated:', totalServiceCost);
-            
-            return Math.round(totalServiceCost);
-        } catch (error) {
-            console.error('Error calculating service cost:', error);
-            showError(language === 'vi' 
-                ? 'Có lỗi khi tính toán chi phí dịch vụ'
-                : 'Error calculating service cost');
-            return 0;
-        } finally {
-            setIsCalculatingService(false);
-        }
-    };
-
     const validateForm = () => {
         const newErrors: Record<string, string> = {}
         if (!formData.maHopDongPhong) newErrors.maHopDongPhong = language === "vi" ? "Vui lòng chọn hợp đồng" : "Please select contract"
-        if (!formData.maKhachThue) newErrors.maKhachThue = language === "vi" ? "Vui lòng chọn khách thuê" : "Please select tenant"
         if (!formData.thang) newErrors.thang = language === "vi" ? "Vui lòng chọn tháng" : "Please select month"
         if (!formData.nam) newErrors.nam = language === "vi" ? "Vui lòng nhập năm" : "Please enter year"
-        if (!formData.tienPhong) newErrors.tienPhong = language === "vi" ? "Vui lòng nhập tiền phòng" : "Please enter rent"
         setErrors(newErrors)
         return Object.keys(newErrors).length === 0
     }
@@ -489,31 +332,17 @@ export function InvoiceFormAsDialog({ onSuccess }: { onSuccess?: () => void }) {
         setIsCreating(true)
         try {
         const payload = {
-            maKhachThue: Number(formData.maKhachThue),
             maHopDongPhong: Number(formData.maHopDongPhong),
             thang: Number(formData.thang),
             nam: Number(formData.nam),
-            tienPhong: Number(formData.tienPhong),
-            tienDichVu: Number(formData.tienDichVu || 0),
-            chiTietHoaDons: formData.chiTietHoaDons || [],
-            noiDung: formData.noiDung || "",
-            tongTien: Number(formData.tienPhong) + Number(formData.tienDichVu || 0),
-            tienConNo: Number(formData.tienPhong) + Number(formData.tienDichVu || 0),
-            ngayTao: new Date().toISOString(),
-            capNhatLanCuoi: new Date().toISOString(),
-            trangThai: "Pending",
         }
         const result = await createInvoice(payload)
         if (result.status === "success") {
             showSuccess(language === "vi" ? "Thêm hóa đơn thành công" : "Invoice created successfully")
             setFormData({
-                maKhachThue: "",
                 maHopDongPhong: "",
                 thang: "",
                 nam: "",
-                tienPhong: "",
-                tienDichVu: "",
-                chiTietHoaDons: [],
                 noiDung: "",
             })
             setErrors({})
@@ -767,38 +596,11 @@ export function InvoiceFormAsDialog({ onSuccess }: { onSuccess?: () => void }) {
                                 </div>
 
                                 <div className="space-y-3">
-                                    <Label className="text-sm font-semibold text-gray-700 flex items-center gap-2">
-                                        <div className="w-2 h-2 rounded-full bg-gradient-to-r from-green-500 to-emerald-500"></div>
-                                        {language === "vi" ? "Tiền dịch vụ" : "Service Fee"} (VND)
-                                        {isCalculatingService && (
-                                            <span className="text-xs text-blue-600 font-medium">
-                                                {language === "vi" ? "(Đang tính toán...)" : "(Calculating...)"}
-                                            </span>
-                                        )}
-                                    </Label>
-                                    <div className="relative">
-                                        <Input
-                                            type="number"
-                                            value={formData.tienDichVu}
-                                            onChange={(e) => setFormData(prev => ({ ...prev, tienDichVu: e.target.value }))}
-                                            placeholder="0"
-                                            disabled={isCalculatingService}
-                                            className="border-2 border-gray-200 rounded-xl focus:border-green-500 focus:ring-4 focus:ring-green-100 transition-all duration-200 bg-white/80 backdrop-blur-sm"
-                                        />
-                                        {isCalculatingService && (
-                                            <div className="absolute right-3 top-1/2 transform -translate-y-1/2">
-                                                <div className="h-4 w-4 animate-spin rounded-full border-2 border-green-500 border-t-transparent"></div>
-                                            </div>
-                                        )}
-                                    </div>
-                                    {servicePricing && formData.tienDichVu && (
-                                        <p className="text-xs text-green-600 font-medium">
-                                            {language === "vi" 
-                                                ? "💡 Tự động tính dựa trên chỉ số điện nước và giá dịch vụ" 
-                                                : "💡 Auto-calculated based on utility usage and service pricing"
-                                            }
-                                        </p>
-                                    )}
+                                    <p className="rounded-lg border border-blue-100 bg-blue-50 p-4 text-sm text-blue-800">
+                                        {language === "vi"
+                                            ? "Tiền phòng, đơn giá dịch vụ và tổng tiền được tính từ hợp đồng, danh mục dịch vụ và chỉ số đã lưu. Không nhập lại giá tại màn hình này."
+                                            : "Rent, agreed service rates, and totals are calculated from the contract, service catalog, and saved readings. Prices are not re-entered here."}
+                                    </p>
                                 </div>
 
                                 <div className="space-y-3">

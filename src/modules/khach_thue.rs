@@ -26,7 +26,8 @@ use crate::{
 
 const PAGE_SIZE: i64 = 6;
 
-pub const KHACH_THUE_COLS: &str = "ma_khach, ma_can_cuoc, ho_ten, dien_thoai, thuong_tru, ngay_sinh, \
+pub const KHACH_THUE_COLS: &str =
+    "ma_khach, ma_can_cuoc, ho_ten, dien_thoai, thuong_tru, ngay_sinh, \
      ngay_tao, trang_thai, ma_nguoi_quan_ly, email";
 
 #[derive(Debug, Clone, FromRow)]
@@ -77,7 +78,10 @@ impl From<&KhachThue> for KhachThueDto {
 
 pub async fn find_khach_thue(db: &MySqlPool, id: i32) -> AppResult<Option<KhachThue>> {
     let sql = format!("SELECT {KHACH_THUE_COLS} FROM khach_thue WHERE ma_khach = ?");
-    Ok(sqlx::query_as::<_, KhachThue>(&sql).bind(id).fetch_optional(db).await?)
+    Ok(sqlx::query_as::<_, KhachThue>(&sql)
+        .bind(id)
+        .fetch_optional(db)
+        .await?)
 }
 
 // ============================================================================
@@ -198,7 +202,9 @@ pub struct ListQuery {
 }
 
 fn trimmed(s: &Option<String>) -> Option<String> {
-    s.as_ref().map(|v| v.trim().to_string()).filter(|v| !v.is_empty())
+    s.as_ref()
+        .map(|v| v.trim().to_string())
+        .filter(|v| !v.is_empty())
 }
 
 fn invalid(msg: &str) -> AppError {
@@ -283,7 +289,10 @@ async fn cccd_in_use(db: &MySqlPool, cccd: &str) -> AppResult<bool> {
 }
 
 fn duplicate(cccd: &str) -> AppError {
-    AppError::Message(StatusCode::CONFLICT, format!("Can cuoc {cccd} is already in use."))
+    AppError::Message(
+        StatusCode::CONFLICT,
+        format!("Can cuoc {cccd} is already in use."),
+    )
 }
 
 fn not_found(id: i32) -> AppError {
@@ -316,7 +325,10 @@ pub fn router() -> Router<AppState> {
         .route("/", get(list_tenants))
         .route("/create", post(create_tenant))
         .route("/deleted", get(list_deleted))
-        .route("/:id", get(get_tenant).put(update_tenant).delete(delete_tenant))
+        .route(
+            "/:id",
+            get(get_tenant).put(update_tenant).delete(delete_tenant),
+        )
         .route("/:id/restore", put(restore_tenant))
 }
 
@@ -372,14 +384,23 @@ async fn get_tenant(State(s): State<AppState>, user: AuthUser, Path(id): Path<i3
         return error_reply(not_found(id), "", false);
     }
     match find_khach_thue(&s.db, id).await {
-        Ok(Some(kt)) => api(200, "Retrieved tenant successfully", KhachThueDto::from(&kt)).into_response(),
+        Ok(Some(kt)) => api(
+            200,
+            "Retrieved tenant successfully",
+            KhachThueDto::from(&kt),
+        )
+        .into_response(),
         Ok(None) => error_reply(not_found(id), "", false),
         Err(e) => error_reply(e, "Internal server error: ", true),
     }
 }
 
 // GET /api/tenants
-async fn list_tenants(State(s): State<AppState>, user: AuthUser, Query(mut q): Query<ListQuery>) -> Response {
+async fn list_tenants(
+    State(s): State<AppState>,
+    user: AuthUser,
+    Query(mut q): Query<ListQuery>,
+) -> Response {
     // Chỉ liệt kê khách của người đăng nhập
     q.manager_id = Some(user.id);
     let page = i64::from(q.page.unwrap_or(0).max(0));
@@ -388,7 +409,11 @@ async fn list_tenants(State(s): State<AppState>, user: AuthUser, Query(mut q): Q
         // Có managerId: loại khách đã xóa; không có: tìm trong tất cả (giống Java)
         TenantFilter {
             manager_id: q.manager_id,
-            status: if q.manager_id.is_some() { StatusFilter::Active } else { StatusFilter::All },
+            status: if q.manager_id.is_some() {
+                StatusFilter::Active
+            } else {
+                StatusFilter::All
+            },
             search: Some(term),
         }
     } else {
@@ -397,22 +422,47 @@ async fn list_tenants(State(s): State<AppState>, user: AuthUser, Query(mut q): Q
             Some(v) if v == "deleted" || v == "daxoa" => StatusFilter::Deleted,
             _ => StatusFilter::All,
         };
-        TenantFilter { manager_id: q.manager_id, status, search: None }
+        TenantFilter {
+            manager_id: q.manager_id,
+            status,
+            search: None,
+        }
     };
 
-    list_response(&s.db, &filter, page, "Lấy danh sách tất cả khách thuê thành công").await
+    list_response(
+        &s.db,
+        &filter,
+        page,
+        "Lấy danh sách tất cả khách thuê thành công",
+    )
+    .await
 }
 
 // GET /api/tenants/deleted
-async fn list_deleted(State(s): State<AppState>, user: AuthUser, Query(q): Query<ListQuery>) -> Response {
+async fn list_deleted(
+    State(s): State<AppState>,
+    user: AuthUser,
+    Query(q): Query<ListQuery>,
+) -> Response {
     let page = i64::from(q.page.unwrap_or(0).max(0));
-    let filter = TenantFilter { manager_id: Some(user.id), status: StatusFilter::Deleted, search: None };
-    list_response(&s.db, &filter, page, "Lấy danh sách khách thuê đã xóa thành công").await
+    let filter = TenantFilter {
+        manager_id: Some(user.id),
+        status: StatusFilter::Deleted,
+        search: None,
+    };
+    list_response(
+        &s.db,
+        &filter,
+        page,
+        "Lấy danh sách khách thuê đã xóa thành công",
+    )
+    .await
 }
 
 async fn list_response(db: &MySqlPool, f: &TenantFilter, page: i64, message: &str) -> Response {
     match query_page(db, f, page).await {
-        Ok(p) => Json(json!({ "success": true, "message": message, "data": page_json(p) })).into_response(),
+        Ok(p) => Json(json!({ "success": true, "message": message, "data": page_json(p) }))
+            .into_response(),
         Err(e) => (
             StatusCode::INTERNAL_SERVER_ERROR,
             Json(json!({ "success": false, "message": format!("Lỗi hệ thống: {}", e.message()) })),
@@ -438,7 +488,9 @@ async fn update_tenant(
 }
 
 async fn do_update(db: &MySqlPool, id: i32, req: KhachThueRequest) -> AppResult<KhachThueDto> {
-    let existing = find_khach_thue(db, id).await?.ok_or_else(|| not_found(id))?;
+    let existing = find_khach_thue(db, id)
+        .await?
+        .ok_or_else(|| not_found(id))?;
     validate_update(&req)?;
 
     if let Some(cccd) = &req.ma_can_cuoc {
@@ -508,7 +560,9 @@ async fn delete_tenant(State(s): State<AppState>, user: AuthUser, Path(id): Path
 }
 
 async fn do_delete(db: &MySqlPool, id: i32) -> AppResult<()> {
-    find_khach_thue(db, id).await?.ok_or_else(|| not_found(id))?;
+    find_khach_thue(db, id)
+        .await?
+        .ok_or_else(|| not_found(id))?;
 
     let active: i64 = sqlx::query_scalar(
         "SELECT COUNT(*) FROM hop_dong_khach_thue WHERE ma_khach = ? AND trang_thai = 'hoatDong'",
@@ -531,7 +585,11 @@ async fn do_delete(db: &MySqlPool, id: i32) -> AppResult<()> {
 }
 
 // PUT /api/tenants/:id/restore
-async fn restore_tenant(State(s): State<AppState>, user: AuthUser, Path(id): Path<i32>) -> Response {
+async fn restore_tenant(
+    State(s): State<AppState>,
+    user: AuthUser,
+    Path(id): Path<i32>,
+) -> Response {
     if own_tenant(&s.db, user.id, id).await.is_err() {
         return error_reply(not_found(id), "", false);
     }
@@ -542,7 +600,9 @@ async fn restore_tenant(State(s): State<AppState>, user: AuthUser, Path(id): Pat
 }
 
 async fn do_restore(db: &MySqlPool, id: i32) -> AppResult<KhachThueDto> {
-    let mut kt = find_khach_thue(db, id).await?.ok_or_else(|| not_found(id))?;
+    let mut kt = find_khach_thue(db, id)
+        .await?
+        .ok_or_else(|| not_found(id))?;
     if kt.trang_thai.as_deref() != Some("daXoa") {
         return Err(AppError::bad_request("Khách thuê này chưa bị xóa"));
     }

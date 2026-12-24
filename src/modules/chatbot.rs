@@ -25,7 +25,8 @@ const MSG_NO_KEY: &str =
     "OpenAI API key not configured. Please set the OPENAI_API_KEY environment variable.";
 const MSG_RATE_LIMIT: &str = "API rate limit reached. Please wait a moment and try again.";
 const MSG_AUTH: &str = "API authentication failed. Please check your OpenAI API key.";
-const MSG_UNAVAILABLE: &str = "ChatBot service temporarily unavailable. Please try again in a few moments.";
+const MSG_UNAVAILABLE: &str =
+    "ChatBot service temporarily unavailable. Please try again in a few moments.";
 
 pub fn router() -> Router<AppState> {
     Router::new()
@@ -67,7 +68,10 @@ async fn ask_openai(state: &AppState, message: &str) -> Result<String, ChatError
 
     let resp = state
         .http
-        .post(format!("{}/v1/chat/completions", state.config.openai_base_url))
+        .post(format!(
+            "{}/v1/chat/completions",
+            state.config.openai_base_url
+        ))
         .bearer_auth(key)
         .timeout(Duration::from_secs(60))
         .json(&json!({
@@ -90,7 +94,10 @@ async fn ask_openai(state: &AppState, message: &str) -> Result<String, ChatError
         _ => {}
     }
 
-    let body: Value = resp.json().await.map_err(|e| ChatError::Other(e.to_string()))?;
+    let body: Value = resp
+        .json()
+        .await
+        .map_err(|e| ChatError::Other(e.to_string()))?;
     Ok(body
         .pointer("/choices/0/message/content")
         .and_then(|c| c.as_str())
@@ -151,7 +158,10 @@ async fn stream_answer(state: &AppState, message: &str) -> Response {
             if let ChatError::Other(detail) = &e {
                 tracing::warn!("Chatbot lỗi: {detail}");
             }
-            sse_response(vec![chunk(e.user_message()), DONE.to_string()], Duration::ZERO)
+            sse_response(
+                vec![chunk(e.user_message()), DONE.to_string()],
+                Duration::ZERO,
+            )
         }
     }
 }
@@ -171,7 +181,10 @@ pub struct FallbackRequest {
     message: Option<String>,
 }
 
-async fn chat_fallback(State(s): State<AppState>, JsonBody(req): JsonBody<FallbackRequest>) -> Json<Value> {
+async fn chat_fallback(
+    State(s): State<AppState>,
+    JsonBody(req): JsonBody<FallbackRequest>,
+) -> Json<Value> {
     let Some(message) = req.message.filter(|m| !m.trim().is_empty()) else {
         return Json(json!({ "success": false, "error": "Message is required" }));
     };

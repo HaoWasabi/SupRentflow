@@ -30,7 +30,9 @@ impl Mailer {
             }
         });
         if inner.is_none() {
-            tracing::warn!("Chưa cấu hình SMTP (SMTP_HOST/SMTP_USERNAME): các chức năng gửi email sẽ bị tắt");
+            tracing::warn!(
+                "Chưa cấu hình SMTP (SMTP_HOST/SMTP_USERNAME): các chức năng gửi email sẽ bị tắt"
+            );
         }
         Mailer { inner }
     }
@@ -58,7 +60,13 @@ impl Mailer {
         self.inner.is_some()
     }
 
-    async fn send(&self, to: &str, subject: &str, body: String, content_type: ContentType) -> Result<(), String> {
+    async fn send(
+        &self,
+        to: &str,
+        subject: &str,
+        body: String,
+        content_type: ContentType,
+    ) -> Result<(), String> {
         let inner = self
             .inner
             .as_ref()

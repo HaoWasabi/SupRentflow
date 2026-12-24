@@ -19,11 +19,13 @@ export interface Invoice {
 
 export interface InvoiceDetails {
     id: number,
-    maHoaDon: number,
+    maHoaDon?: number,
+    maDichVu?: number | null,
     tenDichVu: string,
+    donViTinh?: string | null,
     donGia: number,
     thanhTien: number,
     soLuong: number,
     heSo: number,
-    tienThucTue: number,
+    tienThucTe: number,
 }

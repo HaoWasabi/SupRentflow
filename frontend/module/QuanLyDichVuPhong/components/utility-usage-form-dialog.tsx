@@ -1,6 +1,6 @@
 "use client"
 
-import { useState, useEffect, useMemo } from "react";
+import { useState, useEffect, useMemo, useCallback } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -28,8 +28,11 @@ import {
     updateUtilityUsage 
 } from "../api/api-utility-usage";
 import { currentManagerRoomApi } from "../../QuanLyPhong/api/api-quan-ly-phong";
+import { getAllContracts } from "@/module/QuanLyHopDongPhong/api/api-quan-ly-hop-dong";
+import { getContractServices } from "@/module/QuanLyHopDongPhong/api/api-contract-services";
 
-import type { UtilityUsageRequest, UtilityUsageResponse } from "../types/utility-usage-types";
+import type { UtilityUsageDetail, UtilityUsageRequest, UtilityUsageResponse } from "../types/utility-usage-types";
+import type { ContractService } from "../types/dich-vu-types";
 
 interface UtilityUsageFormDialogProps {
     utilityUsage?: UtilityUsageResponse;
@@ -65,6 +68,10 @@ export default function UtilityUsageFormDialog({
     const [rooms, setRooms] = useState<Room[]>([]);
     const [isLoadingRooms, setIsLoadingRooms] = useState(false);
     const [roomSearchQuery, setRoomSearchQuery] = useState("");
+    const [contractServices, setContractServices] = useState<ContractService[]>([]);
+    const [detailValues, setDetailValues] = useState<Record<number, UtilityUsageDetail>>({});
+    const [isLoadingServices, setIsLoadingServices] = useState(false);
+    const [servicesReady, setServicesReady] = useState(false);
 
     const [formData, setFormData] = useState<UtilityUsageRequest>({
         maPhong: utilityUsage?.maPhong || 0,
@@ -96,12 +103,114 @@ export default function UtilityUsageFormDialog({
         });
     }, [roomSearchQuery, rooms]);
 
+    const loadRooms = useCallback(async () => {
+        try {
+            setIsLoadingRooms(true);
+            const response = await currentManagerRoomApi.getAllRoomsActivePaged(0, 1000);
+            if (response.data && Array.isArray(response.data.content)) {
+                setRooms(response.data.content);
+            }
+        } catch (error) {
+            console.error("Error loading rooms:", error);
+            showError(language === "vi" ? "Không thể tải danh sách phòng" : "Failed to load rooms");
+        } finally {
+            setIsLoadingRooms(false);
+        }
+    }, [language, showError]);
+
     // Load rooms when dialog opens
     useEffect(() => {
         if (open && mode === 'create') {
-            loadRooms();
+            void loadRooms();
         }
-    }, [open, mode]);
+    }, [open, mode, loadRooms]);
+
+    useEffect(() => {
+        if (!open || !formData.maPhong) return;
+        let current = true;
+        const loadContractServices = async () => {
+            setIsLoadingServices(true);
+            setServicesReady(false);
+            try {
+                if (mode === "edit" && utilityUsage?.chiTietDichVu?.length) {
+                    const historicalServices = utilityUsage.chiTietDichVu.map((detail) => {
+                        if (!detail.kieuTinh) {
+                            throw new Error(`Missing billing type for service ${detail.maDichVu}`);
+                        }
+                        return {
+                            maDichVu: detail.maDichVu,
+                            tenDichVu: detail.tenDichVu || `#${detail.maDichVu}`,
+                            donViTinh: detail.donViTinh || "",
+                            kieuTinh: detail.kieuTinh,
+                            donGiaThoaThuan: 0,
+                            soLuongMacDinh: detail.soLuong,
+                            trangThai: "hoatDong",
+                            trangThaiDichVu: "daNgung",
+                        };
+                    }).filter((service) => service.kieuTinh !== "CO_DINH");
+                    if (!current) return;
+                    setContractServices(historicalServices);
+                    setDetailValues(Object.fromEntries(utilityUsage.chiTietDichVu.map((detail) => [detail.maDichVu, {
+                        ...detail,
+                        soLuong: detail.soLuong == null ? undefined : Number(detail.soLuong),
+                        chiSoCu: detail.chiSoCu == null ? undefined : Number(detail.chiSoCu),
+                        chiSoMoi: detail.chiSoMoi == null ? undefined : Number(detail.chiSoMoi),
+                    }])));
+                    setServicesReady(true);
+                    return;
+                }
+                const contractsResult = await getAllContracts();
+                const contract = contractsResult.data?.find((item) =>
+                    Number(item.maPhong) === formData.maPhong
+                    && ["hoatDong", "active"].includes(item.trangThai || ""),
+                );
+                if (!contract?.maHopDongPhong) {
+                    setContractServices([]);
+                    setDetailValues({});
+                    showError(language === "vi" ? "Phòng chưa có hợp đồng đang hoạt động." : "This room has no active contract.");
+                    return;
+                }
+                const services = await getContractServices(Number(contract.maHopDongPhong));
+                if (!current) return;
+                const billable = services.filter((service) => service.trangThai === "hoatDong" && service.kieuTinh !== "CO_DINH");
+                const existing = new Map((utilityUsage?.chiTietDichVu || []).map((detail) => [detail.maDichVu, detail]));
+                const next: Record<number, UtilityUsageDetail> = {};
+                for (const service of billable) {
+                    const old = existing.get(service.maDichVu);
+                    const legacyOld = service.tenDichVu.toLocaleLowerCase().includes("điện")
+                        ? utilityUsage?.chiSoDienCu
+                        : service.tenDichVu.toLocaleLowerCase().includes("nước") ? utilityUsage?.chiSoNuocCu : undefined;
+                    const legacyNew = service.tenDichVu.toLocaleLowerCase().includes("điện")
+                        ? utilityUsage?.chiSoDienMoi
+                        : service.tenDichVu.toLocaleLowerCase().includes("nước") ? utilityUsage?.chiSoNuocMoi : undefined;
+                    next[service.maDichVu] = {
+                        maDichVu: service.maDichVu,
+                        tenDichVu: service.tenDichVu,
+                        donViTinh: service.donViTinh,
+                        ...(service.kieuTinh === "SO_LUONG"
+                            ? { soLuong: old?.soLuong == null ? Number(service.soLuongMacDinh ?? 1) : Number(old.soLuong) }
+                            : {
+                                    chiSoCu: old?.chiSoCu == null ? legacyOld ?? 0 : Number(old.chiSoCu),
+                                    chiSoMoi: old?.chiSoMoi == null ? legacyNew ?? 0 : Number(old.chiSoMoi),
+                            }),
+                    };
+                }
+                setContractServices(billable);
+                setDetailValues(next);
+                setServicesReady(true);
+            } catch (error) {
+                if (current) {
+                    setContractServices([]);
+                    setDetailValues({});
+                    showError(error instanceof Error ? error.message : (language === "vi" ? "Không thể tải dịch vụ hợp đồng." : "Could not load contract services."));
+                }
+            } finally {
+                if (current) setIsLoadingServices(false);
+            }
+        };
+        void loadContractServices();
+        return () => { current = false; };
+    }, [open, formData.maPhong, formData.thangNam, mode, utilityUsage, language, showError]);
 
     // Reset form when dialog closes
     useEffect(() => {
@@ -129,24 +238,12 @@ export default function UtilityUsageFormDialog({
             }
             setErrors({});
             setRoomSearchQuery(''); // Reset search query when dialog closes
+            setContractServices([]);
+            setDetailValues({});
+            setIsLoadingServices(false);
+            setServicesReady(false);
         }
     }, [open, mode, utilityUsage]);
-
-    const loadRooms = async () => {
-        try {
-            setIsLoadingRooms(true);
-            const response = await currentManagerRoomApi.getAllRoomsActivePaged(0, 1000); // Get all active rooms
-            
-            if (response.data && Array.isArray(response.data.content)) {
-                setRooms(response.data.content);
-            }
-        } catch (error) {
-            console.error('Error loading rooms:', error);
-            showError(language === 'vi' ? 'Không thể tải danh sách phòng' : 'Failed to load rooms');
-        } finally {
-            setIsLoadingRooms(false);
-        }
-    };
 
     const validateForm = () => {
         const newErrors: Record<string, string> = {};
@@ -159,12 +256,14 @@ export default function UtilityUsageFormDialog({
             newErrors.thangNam = language === 'vi' ? 'Vui lòng chọn tháng/năm' : 'Please select month/year';
         }
         
-        if (formData.chiSoDienMoi < formData.chiSoDienCu) {
-            newErrors.chiSoDienMoi = language === 'vi' ? 'Chỉ số điện mới không thể nhỏ hơn chỉ số cũ' : 'New electricity reading cannot be less than previous reading';
-        }
-        
-        if (formData.chiSoNuocMoi < formData.chiSoNuocCu) {
-            newErrors.chiSoNuocMoi = language === 'vi' ? 'Chỉ số nước mới không thể nhỏ hơn chỉ số cũ' : 'New water reading cannot be less than previous reading';
+        for (const service of contractServices) {
+            const detail = detailValues[service.maDichVu];
+            if (service.kieuTinh === "SO_LUONG" && (detail?.soLuong == null || detail.soLuong < 0)) {
+                newErrors[`service-${service.maDichVu}`] = language === "vi" ? `Nhập số lượng hợp lệ cho ${service.tenDichVu}.` : `Enter a valid quantity for ${service.tenDichVu}.`;
+            }
+            if (service.kieuTinh === "CHI_SO" && (detail?.chiSoCu == null || detail.chiSoMoi == null || detail.chiSoCu < 0 || detail.chiSoMoi < detail.chiSoCu)) {
+                newErrors[`service-${service.maDichVu}`] = language === "vi" ? `Chỉ số của ${service.tenDichVu} không hợp lệ.` : `Readings for ${service.tenDichVu} are invalid.`;
+            }
         }
 
         setErrors(newErrors);
@@ -181,12 +280,25 @@ export default function UtilityUsageFormDialog({
 
         try {
             setIsSubmitting(true);
+            const readingFor = (name: string, field: "chiSoCu" | "chiSoMoi") => {
+                const service = contractServices.find((item) => item.tenDichVu.toLocaleLowerCase().includes(name));
+                const value = service ? detailValues[service.maDichVu]?.[field] : undefined;
+                return value == null ? undefined : Math.round(value);
+            };
+            const request: UtilityUsageRequest = {
+                ...formData,
+                chiSoDienCu: readingFor("điện", "chiSoCu") ?? formData.chiSoDienCu,
+                chiSoDienMoi: readingFor("điện", "chiSoMoi") ?? formData.chiSoDienMoi,
+                chiSoNuocCu: readingFor("nước", "chiSoCu") ?? formData.chiSoNuocCu,
+                chiSoNuocMoi: readingFor("nước", "chiSoMoi") ?? formData.chiSoNuocMoi,
+                chiTietDichVu: Object.values(detailValues),
+            };
             
             if (mode === 'edit' && utilityUsage) {
-                await updateUtilityUsage(utilityUsage.id, formData);
+                await updateUtilityUsage(utilityUsage.id, request);
                 showSuccess(language === 'vi' ? 'Cập nhật thành công' : 'Updated successfully');
             } else {
-                await createUtilityUsage(formData);
+                await createUtilityUsage(request);
                 showSuccess(language === 'vi' ? 'Thêm mới thành công' : 'Created successfully');
             }
             
@@ -210,7 +322,7 @@ export default function UtilityUsageFormDialog({
         }
     };
 
-    const handleInputChange = (field: keyof UtilityUsageRequest, value: any) => {
+    const handleInputChange = <K extends keyof UtilityUsageRequest>(field: K, value: UtilityUsageRequest[K]) => {
         setFormData(prev => ({ ...prev, [field]: value }));
         // Clear error when user starts typing
         if (errors[field]) {
@@ -220,6 +332,18 @@ export default function UtilityUsageFormDialog({
 
     const getSelectedRoom = () => {
         return rooms.find(room => room.maPhong === formData.maPhong);
+    };
+
+    const updateDetail = (service: ContractService, field: "soLuong" | "chiSoCu" | "chiSoMoi", value: string) => {
+        setDetailValues((previous) => ({
+            ...previous,
+            [service.maDichVu]: {
+                ...previous[service.maDichVu],
+                maDichVu: service.maDichVu,
+                [field]: value === "" ? undefined : Number(value),
+            },
+        }));
+        setErrors((previous) => ({ ...previous, [`service-${service.maDichVu}`]: "" }));
     };
 
     return (
@@ -373,89 +497,67 @@ export default function UtilityUsageFormDialog({
                                 {errors.thangNam && <p className="text-xs text-red-500 font-medium">{errors.thangNam}</p>}
                             </div>
 
-                            {/* Electricity Readings */}
-                            <div className="bg-white rounded-xl p-4 border border-yellow-100 shadow-sm space-y-4">
-                                <h3 className="font-bold text-base text-gray-900 flex items-center gap-2">
-                                    <div className="w-3 h-3 rounded-full bg-gradient-to-r from-yellow-500 to-amber-500"></div>
-                                    {language === 'vi' ? 'Chỉ số điện' : 'Electricity Readings'}
-                                </h3>
-                                <div className="grid grid-cols-2 gap-3">
-                                    <div className="space-y-2">
-                                        <Label className="text-xs font-semibold text-gray-700">
-                                            {language === 'vi' ? 'Chỉ số cũ' : 'Previous Reading'}
-                                        </Label>
-                                        <Input
-                                            type="number"
-                                            min="0"
-                                            value={formData.chiSoDienCu}
-                                            onChange={(e) => handleInputChange('chiSoDienCu', parseInt(e.target.value) || 0)}
-                                            className="border-2 border-gray-200 rounded-xl focus:border-yellow-500 focus:ring-2 focus:ring-yellow-100 transition-all duration-200 bg-white/80 backdrop-blur-sm text-sm"
-                                        />
+                            {isLoadingServices ? (
+                                <p className="text-sm text-muted-foreground">{language === "vi" ? "Đang tải dịch vụ theo hợp đồng..." : "Loading contract services..."}</p>
+                            ) : contractServices.length === 0 ? (
+                                <p className="rounded-lg border bg-slate-50 p-4 text-sm text-muted-foreground">
+                                    {language === "vi" ? "Hợp đồng không có dịch vụ tính theo số lượng hoặc chỉ số." : "The contract has no quantity- or meter-based services."}
+                                </p>
+                            ) : contractServices.map((service) => {
+                                const detail = detailValues[service.maDichVu];
+                                return (
+                                    <div key={service.maDichVu} className="space-y-4 rounded-xl border bg-white p-4 shadow-sm">
+                                        <div>
+                                            <h3 className="font-bold text-base text-gray-900">{service.tenDichVu}</h3>
+                                            <p className="text-xs text-muted-foreground">{service.donViTinh}</p>
+                                        </div>
+                                        {service.kieuTinh === "SO_LUONG" ? (
+                                            <div className="space-y-2">
+                                                <Label>{language === "vi" ? "Số lượng thực tế kỳ này" : "Actual quantity this period"}</Label>
+                                                <Input
+                                                    type="number"
+                                                    min="0"
+                                                    step="0.01"
+                                                    value={detail?.soLuong ?? ""}
+                                                    required
+                                                    onChange={(event) => updateDetail(service, "soLuong", event.target.value)}
+                                                />
+                                            </div>
+                                        ) : (
+                                            <div className="grid grid-cols-2 gap-3">
+                                                <div className="space-y-2">
+                                                    <Label>{language === "vi" ? "Chỉ số cũ" : "Previous reading"}</Label>
+                                                    <Input
+                                                        type="number"
+                                                        min="0"
+                                                        step="0.01"
+                                                        required
+                                                        value={detail?.chiSoCu ?? ""}
+                                                        onChange={(event) => updateDetail(service, "chiSoCu", event.target.value)}
+                                                    />
+                                                </div>
+                                                <div className="space-y-2">
+                                                    <Label>{language === "vi" ? "Chỉ số mới" : "Current reading"}</Label>
+                                                    <Input
+                                                        type="number"
+                                                        min="0"
+                                                        step="0.01"
+                                                        required
+                                                        value={detail?.chiSoMoi ?? ""}
+                                                        onChange={(event) => updateDetail(service, "chiSoMoi", event.target.value)}
+                                                    />
+                                                </div>
+                                                {detail?.chiSoCu != null && detail.chiSoMoi != null && detail.chiSoMoi >= detail.chiSoCu && (
+                                                    <p className="col-span-2 text-xs text-muted-foreground">
+                                                        {language === "vi" ? "Tiêu thụ:" : "Consumption:"} {(detail.chiSoMoi - detail.chiSoCu).toLocaleString()} {service.donViTinh}
+                                                    </p>
+                                                )}
+                                            </div>
+                                        )}
+                                        {errors[`service-${service.maDichVu}`] && <p className="text-xs text-red-500">{errors[`service-${service.maDichVu}`]}</p>}
                                     </div>
-                                    <div className="space-y-2">
-                                        <Label className="text-xs font-semibold text-gray-700">
-                                            {language === 'vi' ? 'Chỉ số mới' : 'Current Reading'}
-                                        </Label>
-                                        <Input
-                                            type="number"
-                                            min="0"
-                                            value={formData.chiSoDienMoi}
-                                            onChange={(e) => handleInputChange('chiSoDienMoi', parseInt(e.target.value) || 0)}
-                                            className="border-2 border-gray-200 rounded-xl focus:border-yellow-500 focus:ring-2 focus:ring-yellow-100 transition-all duration-200 bg-white/80 backdrop-blur-sm text-sm"
-                                        />
-                                        {errors.chiSoDienMoi && <p className="text-xs text-red-500 font-medium">{errors.chiSoDienMoi}</p>}
-                                    </div>
-                                </div>
-                                {formData.chiSoDienMoi >= formData.chiSoDienCu && (
-                                    <div className="bg-yellow-50 border border-yellow-200 rounded-lg p-2">
-                                        <p className="text-xs text-yellow-800">
-                                            <strong>{language === 'vi' ? 'Tiêu thụ:' : 'Usage:'}</strong> {(formData.chiSoDienMoi - formData.chiSoDienCu).toLocaleString()} kWh
-                                        </p>
-                                    </div>
-                                )}
-                            </div>
-
-                            {/* Water Readings */}
-                            <div className="bg-white rounded-xl p-4 border border-blue-100 shadow-sm space-y-4">
-                                <h3 className="font-bold text-base text-gray-900 flex items-center gap-2">
-                                    <div className="w-3 h-3 rounded-full bg-gradient-to-r from-blue-500 to-cyan-500"></div>
-                                    {language === 'vi' ? 'Chỉ số nước' : 'Water Readings'}
-                                </h3>
-                                <div className="grid grid-cols-2 gap-3">
-                                    <div className="space-y-2">
-                                        <Label className="text-xs font-semibold text-gray-700">
-                                            {language === 'vi' ? 'Chỉ số cũ' : 'Previous Reading'}
-                                        </Label>
-                                        <Input
-                                            type="number"
-                                            min="0"
-                                            value={formData.chiSoNuocCu}
-                                            onChange={(e) => handleInputChange('chiSoNuocCu', parseInt(e.target.value) || 0)}
-                                            className="border-2 border-gray-200 rounded-xl focus:border-blue-500 focus:ring-2 focus:ring-blue-100 transition-all duration-200 bg-white/80 backdrop-blur-sm text-sm"
-                                        />
-                                    </div>
-                                    <div className="space-y-2">
-                                        <Label className="text-xs font-semibold text-gray-700">
-                                            {language === 'vi' ? 'Chỉ số mới' : 'Current Reading'}
-                                        </Label>
-                                        <Input
-                                            type="number"
-                                            min="0"
-                                            value={formData.chiSoNuocMoi}
-                                            onChange={(e) => handleInputChange('chiSoNuocMoi', parseInt(e.target.value) || 0)}
-                                            className="border-2 border-gray-200 rounded-xl focus:border-blue-500 focus:ring-2 focus:ring-blue-100 transition-all duration-200 bg-white/80 backdrop-blur-sm text-sm"
-                                        />
-                                        {errors.chiSoNuocMoi && <p className="text-xs text-red-500 font-medium">{errors.chiSoNuocMoi}</p>}
-                                    </div>
-                                </div>
-                                {formData.chiSoNuocMoi >= formData.chiSoNuocCu && (
-                                    <div className="bg-blue-50 border border-blue-200 rounded-lg p-2">
-                                        <p className="text-xs text-blue-800">
-                                            <strong>{language === 'vi' ? 'Tiêu thụ:' : 'Usage:'}</strong> {(formData.chiSoNuocMoi - formData.chiSoNuocCu).toLocaleString()} m³
-                                        </p>
-                                    </div>
-                                )}
-                            </div>
+                                );
+                            })}
                         </div>
                     </div>
 
@@ -464,14 +566,14 @@ export default function UtilityUsageFormDialog({
                             type="button" 
                             variant="outline" 
                             onClick={() => setOpen(false)}
-                            disabled={isSubmitting}
+                            disabled={isSubmitting || isLoadingServices || !servicesReady}
                             className="border-2 border-gray-300 hover:border-gray-400 rounded-xl py-3 font-semibold transition-all duration-200 flex-1 lg:flex-none"
                         >
                             {language === 'vi' ? 'Hủy' : 'Cancel'}
                         </Button>
                         <Button 
                             type="submit" 
-                            disabled={isSubmitting}
+                            disabled={isSubmitting || isLoadingServices || !servicesReady}
                             className="bg-gradient-to-r from-blue-500 to-indigo-600 hover:from-blue-600 hover:to-indigo-700 text-white border-0 rounded-xl py-3 px-6 font-semibold shadow-lg hover:shadow-xl transition-all duration-200 flex-1 lg:flex-none"
                         >
                             {isSubmitting 

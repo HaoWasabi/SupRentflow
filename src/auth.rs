@@ -57,9 +57,13 @@ fn sign(secret: &str, email: &str, ttl: i64, typ: Option<&str>) -> AppResult<Str
 fn verify(secret: &str, token: &str) -> Option<Claims> {
     let mut validation = Validation::new(Algorithm::HS256);
     validation.leeway = 0;
-    decode::<Claims>(token, &DecodingKey::from_secret(secret.as_bytes()), &validation)
-        .ok()
-        .map(|d| d.claims)
+    decode::<Claims>(
+        token,
+        &DecodingKey::from_secret(secret.as_bytes()),
+        &validation,
+    )
+    .ok()
+    .map(|d| d.claims)
 }
 
 pub fn generate_access_token(secret: &str, email: &str) -> AppResult<String> {
@@ -140,7 +144,10 @@ pub async fn require_auth(State(state): State<AppState>, mut req: Request, next:
 
     match find_active_by_email(&state.db, &email).await {
         Ok(Some(tk)) => {
-            req.extensions_mut().insert(AuthUser { id: tk.ma_tai_khoan, email });
+            req.extensions_mut().insert(AuthUser {
+                id: tk.ma_tai_khoan,
+                email,
+            });
             next.run(req).await
         }
         Ok(None) => unauthorized(&path),

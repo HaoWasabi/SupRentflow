@@ -49,7 +49,8 @@ pub struct PhieuThu {
     pub ngay_thu: Option<NaiveDate>,
 }
 
-const SELECT: &str = "SELECT pt.ma_phieu_thu, pt.ma_hoa_don, pt.ma_khach AS ma_khach_thue, pt.so_tien_thu, \
+const SELECT: &str =
+    "SELECT pt.ma_phieu_thu, pt.ma_hoa_don, pt.ma_khach AS ma_khach_thue, pt.so_tien_thu, \
      pt.ghi_chu, pt.cap_nhat_lan_cuoi, pt.trang_thai, pt.ngay_thu FROM phieu_thu pt";
 
 async fn query(db: &MySqlPool, where_clause: &str, arg: Option<i32>) -> AppResult<Vec<PhieuThu>> {
@@ -82,7 +83,10 @@ pub struct InvoiceDebt {
 }
 
 /// Khóa và trả về các hóa đơn còn nợ của hợp đồng, kỳ cũ nhất trước.
-pub async fn lock_open_invoices(tx: &mut Transaction<'_, MySql>, contract_id: i32) -> AppResult<Vec<InvoiceDebt>> {
+pub async fn lock_open_invoices(
+    tx: &mut Transaction<'_, MySql>,
+    contract_id: i32,
+) -> AppResult<Vec<InvoiceDebt>> {
     Ok(sqlx::query_as::<_, InvoiceDebt>(
         "SELECT ma_hoa_don, tien_con_no, noi_dung FROM hoa_don \
          WHERE ma_hop_dong_phong = ? AND tien_con_no > 0 AND trang_thai = 'CON_NO' \
@@ -232,24 +236,46 @@ async fn get_active(State(s): State<AppState>, headers: HeaderMap) -> Response {
     }
 }
 
-async fn get_by_id(State(s): State<AppState>, user: AuthUser, Path(id): Path<i32>) -> AppResult<Json<Value>> {
+async fn get_by_id(
+    State(s): State<AppState>,
+    user: AuthUser,
+    Path(id): Path<i32>,
+) -> AppResult<Json<Value>> {
     own_receipt(&s.db, user.id, id).await?;
     Ok(v2("success", find_receipt(&s.db, id).await?))
 }
 
-async fn by_invoice(State(s): State<AppState>, user: AuthUser, Path(id): Path<i32>) -> AppResult<Json<Value>> {
+async fn by_invoice(
+    State(s): State<AppState>,
+    user: AuthUser,
+    Path(id): Path<i32>,
+) -> AppResult<Json<Value>> {
     own_invoice(&s.db, user.id, id).await?;
     Ok(v2(
         "success",
-        query(&s.db, "WHERE pt.ma_hoa_don = ? ORDER BY pt.ma_phieu_thu", Some(id)).await?,
+        query(
+            &s.db,
+            "WHERE pt.ma_hoa_don = ? ORDER BY pt.ma_phieu_thu",
+            Some(id),
+        )
+        .await?,
     ))
 }
 
-async fn by_tenant(State(s): State<AppState>, user: AuthUser, Path(id): Path<i32>) -> AppResult<Json<Value>> {
+async fn by_tenant(
+    State(s): State<AppState>,
+    user: AuthUser,
+    Path(id): Path<i32>,
+) -> AppResult<Json<Value>> {
     own_tenant(&s.db, user.id, id).await?;
     Ok(v2(
         "success",
-        query(&s.db, "WHERE pt.ma_khach = ? ORDER BY pt.ma_phieu_thu", Some(id)).await?,
+        query(
+            &s.db,
+            "WHERE pt.ma_khach = ? ORDER BY pt.ma_phieu_thu",
+            Some(id),
+        )
+        .await?,
     ))
 }
 
@@ -287,7 +313,11 @@ async fn create(
     .ok_or_else(|| AppError::not_found(format!("không tìm thấy hóa đơn với id:{invoice_id}")))?;
 
     match invoice.trang_thai.as_deref() {
-        Some("DA_XOA") => return Err(AppError::bad_request("Hóa đơn đã bị hủy, không thể thu tiền")),
+        Some("DA_XOA") => {
+            return Err(AppError::bad_request(
+                "Hóa đơn đã bị hủy, không thể thu tiền",
+            ))
+        }
         Some("DA_THANH_TOAN") => return Err(AppError::bad_request("Hóa đơn đã thanh toán đủ")),
         _ => {}
     }
@@ -345,7 +375,11 @@ async fn create(
     .await?;
     tx.commit().await?;
 
-    Ok(v2_status(StatusCode::CREATED, "success", find_receipt(&s.db, receipt_id).await?))
+    Ok(v2_status(
+        StatusCode::CREATED,
+        "success",
+        find_receipt(&s.db, receipt_id).await?,
+    ))
 }
 
 /// Chỉ cho sửa ghi chú; số tiền muốn đổi thì hủy phiếu và tạo phiếu mới.
@@ -366,7 +400,11 @@ async fn update(
 }
 
 /// Hủy phiếu thu: đánh dấu `daXoa` và cộng lại số tiền vào nợ của hóa đơn.
-async fn cancel(State(s): State<AppState>, user: AuthUser, Path(id): Path<i32>) -> AppResult<Json<Value>> {
+async fn cancel(
+    State(s): State<AppState>,
+    user: AuthUser,
+    Path(id): Path<i32>,
+) -> AppResult<Json<Value>> {
     own_receipt(&s.db, user.id, id).await?;
     let mut tx = s.db.begin().await?;
 
@@ -399,11 +437,13 @@ async fn cancel(State(s): State<AppState>, user: AuthUser, Path(id): Path<i32>) 
         .execute(&mut *tx)
         .await?;
     }
-    sqlx::query("UPDATE phieu_thu SET trang_thai = 'daXoa', cap_nhat_lan_cuoi = ? WHERE ma_phieu_thu = ?")
-        .bind(today)
-        .bind(id)
-        .execute(&mut *tx)
-        .await?;
+    sqlx::query(
+        "UPDATE phieu_thu SET trang_thai = 'daXoa', cap_nhat_lan_cuoi = ? WHERE ma_phieu_thu = ?",
+    )
+    .bind(today)
+    .bind(id)
+    .execute(&mut *tx)
+    .await?;
     tx.commit().await?;
 
     Ok(v2("success", find_receipt(&s.db, id).await?))
@@ -445,13 +485,17 @@ async fn debt_collection(
     Ok(v2_status(StatusCode::CREATED, "success", receipts))
 }
 
-async fn print(State(s): State<AppState>, user: AuthUser, Path(id): Path<i32>) -> AppResult<Response> {
+async fn print(
+    State(s): State<AppState>,
+    user: AuthUser,
+    Path(id): Path<i32>,
+) -> AppResult<Response> {
     own_receipt(&s.db, user.id, id).await?;
     let receipt = find_receipt(&s.db, id).await?;
     let invoice_id = receipt.ma_hoa_don.unwrap_or(0);
-    let invoice = find_invoice(&s.db, invoice_id)
-        .await?
-        .ok_or_else(|| AppError::not_found(format!("không tìm thấy hóa đơn với id: {invoice_id}")))?;
+    let invoice = find_invoice(&s.db, invoice_id).await?.ok_or_else(|| {
+        AppError::not_found(format!("không tìm thấy hóa đơn với id: {invoice_id}"))
+    })?;
     let contract = find_contract(&s.db, invoice.ma_hop_dong_phong)
         .await?
         .ok_or_else(|| {
@@ -486,13 +530,15 @@ async fn print(State(s): State<AppState>, user: AuthUser, Path(id): Path<i32>) -
         thang: invoice.thang,
         nam: invoice.nam,
     };
-    let bytes = receipt_docx(&data).map_err(|e| AppError::internal(format!("Lỗi khi xuất phiếu thu: {e}")))?;
+    let bytes = receipt_docx(&data)
+        .map_err(|e| AppError::internal(format!("Lỗi khi xuất phiếu thu: {e}")))?;
 
     Ok((
         [
             (
                 header::CONTENT_TYPE,
-                "application/vnd.openxmlformats-officedocument.wordprocessingml.document".to_string(),
+                "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+                    .to_string(),
             ),
             (
                 header::CONTENT_DISPOSITION,
@@ -509,7 +555,11 @@ mod tests {
     use super::*;
 
     fn inv(id: i32, no: i64) -> InvoiceDebt {
-        InvoiceDebt { ma_hoa_don: id, tien_con_no: Some(Decimal::from(no)), noi_dung: None }
+        InvoiceDebt {
+            ma_hoa_don: id,
+            tien_con_no: Some(Decimal::from(no)),
+            noi_dung: None,
+        }
     }
 
     #[test]

@@ -43,6 +43,23 @@
             font-size: 15px;
         }
 
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            margin-top: 16px;
+            font-size: 14px;
+        }
+
+        th, td {
+            border-bottom: 1px solid #e5e7eb;
+            padding: 9px 6px;
+            text-align: left;
+        }
+
+        th:last-child, td:last-child {
+            text-align: right;
+        }
+
         .thanks {
             text-align: center;
             font-weight: bold;
@@ -69,6 +86,14 @@
         <li>Tổng tiền: <strong>{{totalFee}}</strong> VND</li>
         <li>Ngày tạo: <strong>{{createdDate}}</strong></li>
     </ul>
+
+    <h3>Chi tiết dịch vụ</h3>
+    <table>
+        <thead>
+            <tr><th>Dịch vụ</th><th>Số lượng</th><th>Thành tiền (VND)</th></tr>
+        </thead>
+        <tbody>{{serviceLines}}</tbody>
+    </table>
 
     <p class="thanks">Xin cảm ơn bạn đã sử dụng dịch vụ!</p>
 </div>

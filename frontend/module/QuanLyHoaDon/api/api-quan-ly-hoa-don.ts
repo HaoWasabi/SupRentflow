@@ -64,12 +64,14 @@ export async function getAllInvoices(): Promise<{ status: string; message: strin
                             ? h.chiTietHoaDons.map((d: any): InvoiceDetails => ({
                                 id: Number(d.id ?? 0),
                                 maHoaDon: Number(d.maHoaDon ?? h.maHoaDon ?? 0),
+                                maDichVu: d.maDichVu == null ? null : Number(d.maDichVu),
                                 tenDichVu: String(d.tenDichVu ?? ''),
+                                donViTinh: d.donViTinh ?? null,
                                 donGia: Number(d.donGia ?? 0),
                                 thanhTien: Number(d.thanhTien ?? 0),
                                 soLuong: Number(d.soLuong ?? 0),
                                 heSo: Number(d.heSo ?? 1),
-                                tienThucTue: Number(d.tienThucTue ?? 0),
+                                tienThucTe: Number(d.tienThucTe ?? 0),
                             }))
                             : [],
                     };
@@ -152,12 +154,14 @@ export async function getAllActiveInvoices(): Promise<{ status: string; message:
                             ? h.chiTietHoaDons.map((d: any): InvoiceDetails => ({
                                 id: Number(d.id ?? 0),
                                 maHoaDon: Number(d.maHoaDon ?? h.maHoaDon ?? 0),
+                                maDichVu: d.maDichVu == null ? null : Number(d.maDichVu),
                                 tenDichVu: String(d.tenDichVu ?? ''),
+                                donViTinh: d.donViTinh ?? null,
                                 donGia: Number(d.donGia ?? 0),
                                 thanhTien: Number(d.thanhTien ?? 0),
                                 soLuong: Number(d.soLuong ?? 0),
                                 heSo: Number(d.heSo ?? 1),
-                                tienThucTue: Number(d.tienThucTue ?? 0),
+                                tienThucTe: Number(d.tienThucTe ?? 0),
                             }))
                             : [],
                     };
@@ -232,12 +236,14 @@ export async function getActiveInvoice(maHoaDon: number): Promise<{ status: stri
                     ? h.chiTietHoaDons.map((d: any): InvoiceDetails => ({
                         id: Number(d.id ?? 0),
                         maHoaDon: Number(d.maHoaDon ?? h.maHoaDon ?? 0),
+                        maDichVu: d.maDichVu == null ? null : Number(d.maDichVu),
                         tenDichVu: String(d.tenDichVu ?? ""),
+                        donViTinh: d.donViTinh ?? null,
                         donGia: Number(d.donGia ?? 0),
                         thanhTien: Number(d.thanhTien ?? 0),
                         soLuong: Number(d.soLuong ?? 0),
                         heSo: Number(d.heSo ?? 1),
-                        tienThucTue: Number(d.tienThucTue ?? 0),
+                        tienThucTe: Number(d.tienThucTe ?? 0),
                     }))
                     : [],
             };
@@ -328,7 +334,7 @@ export async function printInvoice(id: number): Promise<void> {
         const url = window.URL.createObjectURL(blob);
         const link = document.createElement("a");
         link.href = url;
-        link.download = `hoa_don_${id}.pdf`;
+        link.download = `phieu_thu_tien_phong_tro_${id}.pdf`;
         link.click();
         window.URL.revokeObjectURL(url);
     } catch (error) {
