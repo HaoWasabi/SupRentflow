@@ -325,21 +325,34 @@ export async function deleteInvoice(id: number): Promise<{ status: string; messa
 }
 
 
+// Tải hóa đơn PDF. Ném lỗi khi thất bại để nơi gọi hiển thị thông báo đúng.
 export async function printInvoice(id: number): Promise<void> {
-    try {
-        const response = await fetch(`${API_BASE_URL}/api/invoice/print/${id}`, {
-            headers: getAuthHeaders()
-        });
-        const blob = await response.blob();
-        const url = window.URL.createObjectURL(blob);
-        const link = document.createElement("a");
-        link.href = url;
-        link.download = `phieu_thu_tien_phong_tro_${id}.pdf`;
-        link.click();
-        window.URL.revokeObjectURL(url);
-    } catch (error) {
-        console.error("Error printing invoice:", error);
+    // Request GET không có body nên chỉ gửi Authorization.
+    const { Authorization } = getAuthHeaders() as Record<string, string>;
+    const response = await fetch(`${API_BASE_URL}/api/invoice/print/${id}`, {
+        headers: Authorization ? { Authorization } : undefined,
+    });
+    if (!response.ok) {
+        throw new Error(`Failed to download invoice PDF: ${response.status} ${response.statusText}`);
     }
+
+    const blob = await response.blob();
+    const disposition = response.headers.get("Content-Disposition") ?? "";
+    const fileName = /filename\s*=\s*"?([^";]+)"?/i.exec(disposition)?.[1]?.trim() || `HoaDon_${id}.pdf`;
+
+    const url = window.URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = fileName;
+    link.rel = "noopener";
+    link.style.display = "none";
+    document.body.appendChild(link);
+    link.click();
+    // Safari/Firefox có thể hủy tải nếu thu hồi URL ngay sau click().
+    window.setTimeout(() => {
+        link.remove();
+        window.URL.revokeObjectURL(url);
+    }, 1000);
 }
 
 

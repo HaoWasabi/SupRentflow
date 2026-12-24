@@ -61,10 +61,10 @@ export default function InvoiceDetailDialog({ invoiceId, children }: InvoiceDeta
 
         try {
             await printInvoice(invoice.maHoaDon)
-            showSuccess(language === "vi" ? "Tải file PDF thành công" : "PDF downloaded successfully")
+            showSuccess(language === "vi" ? "Tải hóa đơn thành công" : "Invoice downloaded successfully")
         } catch (err) {
-            console.error("Error downloading PDF:", err)
-            showError(language === "vi" ? "Có lỗi khi tải file PDF" : "Error downloading PDF")
+            console.error("Error downloading invoice PDF:", err)
+            showError(language === "vi" ? "Có lỗi khi tải hóa đơn" : "Error downloading invoice")
         }
     }
 
@@ -381,7 +381,7 @@ export default function InvoiceDetailDialog({ invoiceId, children }: InvoiceDeta
                                             className="bg-gradient-to-r from-blue-500 to-indigo-600 hover:from-blue-600 hover:to-indigo-700 text-white border-0 rounded-xl shadow-lg font-medium transition-all duration-200"
                                         >
                                             <Download className="h-4 w-4 mr-2" />
-                                            {language === "vi" ? "Tải phiếu thu (PDF)" : "Download receipt (PDF)"}
+                                            {language === "vi" ? "Tải hóa đơn (PDF)" : "Download invoice (PDF)"}
                                         </Button>
                                         
                                         <DialogClose asChild>

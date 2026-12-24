@@ -30,7 +30,7 @@ use crate::{
         khach_thue::find_khach_thue, phong::find_phong, tai_khoan::find_by_id,
     },
     response::{v2, v2_status},
-    services::docx::{receipt_docx, ReceiptDocData},
+    services::pdf::{receipt_pdf, ReceiptPdfData},
     state::AppState,
     utils::decimal_to_i64,
 };
@@ -517,7 +517,7 @@ async fn print(
         None => None,
     };
 
-    let data = ReceiptDocData {
+    let data = ReceiptPdfData {
         ma_phieu_thu: receipt.ma_phieu_thu,
         ma_hoa_don: invoice.ma_hoa_don,
         ma_khach_thue: receipt.ma_khach_thue,
@@ -530,19 +530,23 @@ async fn print(
         thang: invoice.thang,
         nam: invoice.nam,
     };
-    let bytes = receipt_docx(&data)
-        .map_err(|e| AppError::internal(format!("Lỗi khi xuất phiếu thu: {e}")))?;
+    // Dựng PDF tốn CPU (đọc font, nhúng font) nên chạy ngoài luồng async.
+    let font = s.config.pdf_font_path.clone();
+    let bytes = tokio::task::spawn_blocking(move || receipt_pdf(&data, font.as_deref()))
+        .await
+        .map_err(|e| AppError::internal(e.to_string()))?
+        .map_err(|e| AppError::internal(format!("Lỗi khi xuất phiếu thu PDF: {e}")))?;
 
     Ok((
         [
-            (
-                header::CONTENT_TYPE,
-                "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
-                    .to_string(),
-            ),
+            (header::CONTENT_TYPE, "application/pdf".to_string()),
             (
                 header::CONTENT_DISPOSITION,
-                format!("attachment; filename=\"PhieuThu_{id}.docx\""),
+                format!("attachment; filename=\"PhieuThu_{id}.pdf\""),
+            ),
+            (
+                header::CACHE_CONTROL,
+                "no-cache, no-store, must-revalidate".to_string(),
             ),
         ],
         bytes,

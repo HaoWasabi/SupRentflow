@@ -1,11 +1,12 @@
-//! Xuất file Word (thay cho Apache POI `HopDongExporter`, `PhieuThuExporter`).
+//! Xuất file Word cho hợp đồng (thay cho Apache POI `HopDongExporter`).
+//! Phiếu thu xuất PDF, xem `services::pdf::receipt_pdf`.
 
 use std::io::Cursor;
 
 use chrono::NaiveDate;
 use docx_rs::{AlignmentType, Docx, LineSpacing, Paragraph, Run, RunFonts, Tab, TabValueType};
 
-use crate::utils::{fmt_money, fmt_vnd};
+use crate::utils::fmt_money;
 
 const FONT: &str = "Times New Roman";
 
@@ -246,96 +247,6 @@ pub fn contract_docx(d: &ContractDocData) -> Result<Vec<u8>, String> {
                 ),
         )
         .add_paragraph(empty(800));
-
-    pack(doc)
-}
-
-// ============================================================================
-// Phiếu thu
-// ============================================================================
-
-#[derive(Debug, Clone)]
-pub struct ReceiptDocData {
-    pub ma_phieu_thu: i32,
-    pub ma_hoa_don: i32,
-    pub ma_khach_thue: Option<i32>,
-    pub ten_khach_thue: String,
-    pub ten_chu_tro: String,
-    pub dia_chi_phong: String,
-    pub ngay_thu: Option<NaiveDate>,
-    pub so_tien_thu: i64,
-    pub tong_tien_hoa_don: i64,
-    pub thang: Option<i32>,
-    pub nam: Option<i32>,
-}
-
-/// Dòng "nhãn ..... giá trị" với giá trị căn phải bằng tab stop.
-fn key_value(label: &str, value: &str) -> Paragraph {
-    Paragraph::new()
-        .line_spacing(LineSpacing::new().after(120))
-        .add_tab(Tab::new().val(TabValueType::Right).pos(7300))
-        .add_run(run(format!("{label} "), 12, false))
-        .add_run(run("", 12, false).add_tab().add_text(value))
-}
-
-fn money_line(label: &str, amount: i64) -> Paragraph {
-    Paragraph::new()
-        .line_spacing(LineSpacing::new().after(180))
-        .add_tab(Tab::new().val(TabValueType::Right).pos(7300))
-        .add_run(run(format!("{label} "), 12, false))
-        .add_run(
-            run("", 13, true)
-                .color("FF0000")
-                .add_tab()
-                .add_text(fmt_vnd(amount)),
-        )
-}
-
-fn separator() -> Paragraph {
-    Paragraph::new()
-        .align(AlignmentType::Center)
-        .add_run(run("_".repeat(50), 12, false).color("A0A0A0"))
-}
-
-/// Phiếu thu (giống `PhieuThuExporter.exportPhieuThu`).
-pub fn receipt_docx(d: &ReceiptDocData) -> Result<Vec<u8>, String> {
-    let ngay_thu = d
-        .ngay_thu
-        .map(|n| n.format("%d - %m - %Y").to_string())
-        .unwrap_or_default();
-    let thang = d.thang.map(|v| v.to_string()).unwrap_or_default();
-    let nam = d.nam.map(|v| v.to_string()).unwrap_or_default();
-
-    let doc = Docx::new()
-        .add_paragraph(centered(&d.ten_chu_tro, 14, true))
-        .add_paragraph(centered("PHIẾU THU", 18, true))
-        .add_paragraph(centered(&d.dia_chi_phong, 12, false))
-        .add_paragraph(centered(&format!("Tháng {thang} năm {nam}"), 12, false))
-        .add_paragraph(empty(400))
-        .add_paragraph(separator())
-        .add_paragraph(key_value("Mã phiếu thu:", &d.ma_phieu_thu.to_string()))
-        .add_paragraph(key_value("Mã hóa đơn:", &d.ma_hoa_don.to_string()))
-        .add_paragraph(key_value(
-            "Mã khách ĐD:",
-            &d.ma_khach_thue.map(|v| v.to_string()).unwrap_or_default(),
-        ))
-        .add_paragraph(key_value("Tên Khách ĐD:", &d.ten_khach_thue))
-        .add_paragraph(key_value("Ngày tạo:", &ngay_thu))
-        .add_paragraph(separator())
-        .add_paragraph(money_line("Tiền nợ:", d.tong_tien_hoa_don))
-        .add_paragraph(money_line("Đã trả:", d.so_tien_thu))
-        .add_paragraph(separator())
-        .add_paragraph(
-            Paragraph::new().align(AlignmentType::Both).add_run(
-                run(
-                    "Lưu ý: - Số tiền trên có thể bao gồm phí trọ, phí dịch vụ và tiền nợ theo quy định của phòng cung cấp. – \
-                     Quý khách vui lòng kiểm tra và đóng phí đúng hạn để đảm bảo không bị đưa vào danh sách nợ xấu theo quy định.",
-                    11,
-                    false,
-                )
-                .italic(),
-            ),
-        );
 
     pack(doc)
 }

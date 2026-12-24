@@ -868,7 +868,7 @@ async fn print(
             (header::CONTENT_TYPE, "application/pdf".to_string()),
             (
                 header::CONTENT_DISPOSITION,
-                format!("attachment; filename=\"PhieuThuTienPhongTro_{id}.pdf\""),
+                format!("attachment; filename=\"HoaDon_{id}.pdf\""),
             ),
             (
                 header::CACHE_CONTROL,

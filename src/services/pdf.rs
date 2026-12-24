@@ -1,4 +1,4 @@
-//! Xuất hóa đơn PDF (thay cho iText `HoaDonExporter`).
+//! Xuất hóa đơn và phiếu thu PDF (thay cho iText `HoaDonExporter`).
 //!
 //! Font PDF chuẩn không có dấu tiếng Việt nên cần một font TrueType Unicode:
 //! dùng `PDF_FONT_PATH` nếu có, nếu không thử font hệ thống (Times New Roman / DejaVu).
@@ -6,6 +6,7 @@
 
 use std::path::Path;
 
+use chrono::NaiveDate;
 use printpdf::{
     BuiltinFont, Color, IndirectFontRef, Line, Mm, PdfDocument, PdfLayerReference, Point, Rgb,
 };
@@ -186,7 +187,7 @@ fn render_receipt_copy(
         layer,
         font,
         unicode,
-        "PHIẾU THU TIỀN PHÒNG",
+        "HÓA ĐƠN TIỀN PHÒNG",
         148.5,
         189.0,
         17.0,
@@ -346,17 +347,7 @@ fn render_receipt_copy(
         }
     }
 
-    draw_bold_centered(layer, font, unicode, "Người lập phiếu", 100.0, 29.0, 9.0);
-    draw_centered(
-        layer,
-        font,
-        unicode,
-        "(Ký và ghi rõ họ tên)",
-        100.0,
-        22.0,
-        7.5,
-    );
-    draw_bold_centered(layer, font, unicode, "Người thuê", 197.0, 29.0, 9.0);
+    draw_bold_centered(layer, font, unicode, "Người lập phiếu", 197.0, 29.0, 9.0);
     draw_centered(
         layer,
         font,
@@ -395,10 +386,10 @@ fn load_font(
         .map_err(|e| e.to_string())
 }
 
-/// Tạo phiếu thu trên một trang PDF A4 ngang.
+/// Tạo hóa đơn tiền phòng trên một trang PDF A4 ngang.
 pub fn invoice_pdf(d: &InvoicePdfData, font_path: Option<&str>) -> Result<Vec<u8>, String> {
     let (doc, first_page, first_layer) = PdfDocument::new(
-        format!("PhieuThuPhongTro_{}", d.ma_hoa_don),
+        format!("HoaDon_{}", d.ma_hoa_don),
         Mm(297.0),
         Mm(210.0),
         "Layer 1",
@@ -409,9 +400,206 @@ pub fn invoice_pdf(d: &InvoicePdfData, font_path: Option<&str>) -> Result<Vec<u8
     doc.save_to_bytes().map_err(|e| e.to_string())
 }
 
+// ============================================================================
+// Phiếu thu
+// ============================================================================
+
+#[derive(Debug, Clone)]
+pub struct ReceiptPdfData {
+    pub ma_phieu_thu: i32,
+    pub ma_hoa_don: i32,
+    pub ma_khach_thue: Option<i32>,
+    pub ten_khach_thue: String,
+    pub ten_chu_tro: String,
+    pub dia_chi_phong: String,
+    pub ngay_thu: Option<NaiveDate>,
+    pub so_tien_thu: i64,
+    pub tong_tien_hoa_don: i64,
+    pub thang: Option<i32>,
+    pub nam: Option<i32>,
+}
+
+/// Ngắt dòng theo từ để vừa `max_width` mm (ước lượng độ rộng như `text_width`).
+fn wrap_text(text: &str, size: f32, max_width: f32) -> Vec<String> {
+    let mut lines = Vec::new();
+    let mut current = String::new();
+    for word in text.split_whitespace() {
+        let candidate = if current.is_empty() {
+            word.to_string()
+        } else {
+            format!("{current} {word}")
+        };
+        if !current.is_empty() && text_width(&candidate, size) > max_width {
+            lines.push(std::mem::take(&mut current));
+            current = word.to_string();
+        } else {
+            current = candidate;
+        }
+    }
+    if !current.is_empty() {
+        lines.push(current);
+    }
+    lines
+}
+
+fn set_text_color(layer: &PdfLayerReference, r: f32, g: f32, b: f32) {
+    layer.set_fill_color(Color::Rgb(Rgb::new(r, g, b, None)));
+}
+
+/// Phiếu thu trên một trang A5 dọc (148 x 210 mm), cùng nội dung với bản Word trước đây.
+pub fn receipt_pdf(d: &ReceiptPdfData, font_path: Option<&str>) -> Result<Vec<u8>, String> {
+    const WIDTH: f32 = 148.0;
+    const HEIGHT: f32 = 210.0;
+    const LEFT: f32 = 16.0;
+    const RIGHT: f32 = WIDTH - 16.0;
+    const CENTER: f32 = WIDTH / 2.0;
+
+    let (doc, page, layer) = PdfDocument::new(
+        format!("PhieuThu_{}", d.ma_phieu_thu),
+        Mm(WIDTH),
+        Mm(HEIGHT),
+        "Layer 1",
+    );
+    let (font, unicode) = load_font(&doc, font_path)?;
+    let layer = doc.get_page(page).get_layer(layer);
+    set_text_color(&layer, 0.0, 0.0, 0.0);
+
+    let thang = d.thang.map(|v| v.to_string()).unwrap_or_default();
+    let nam = d.nam.map(|v| v.to_string()).unwrap_or_default();
+    let ngay_thu = d
+        .ngay_thu
+        .map(|n| n.format("%d/%m/%Y").to_string())
+        .unwrap_or_default();
+
+    // Tiêu đề
+    let mut y = HEIGHT - 18.0;
+    if !d.ten_chu_tro.trim().is_empty() {
+        draw_bold_centered(&layer, &font, unicode, &d.ten_chu_tro, CENTER, y, 13.0);
+        y -= 10.0;
+    }
+    draw_bold_centered(&layer, &font, unicode, "PHIẾU THU", CENTER, y, 18.0);
+    y -= 9.0;
+    for line in wrap_text(&d.dia_chi_phong, 10.0, RIGHT - LEFT) {
+        draw_centered(&layer, &font, unicode, &line, CENTER, y, 10.0);
+        y -= 5.0;
+    }
+    draw_centered(
+        &layer,
+        &font,
+        unicode,
+        &format!("Tháng {thang} năm {nam}"),
+        CENTER,
+        y,
+        10.0,
+    );
+    y -= 9.0;
+
+    let separator = |y: f32| {
+        layer.set_outline_color(Color::Rgb(Rgb::new(0.63, 0.63, 0.63, None)));
+        layer.set_outline_thickness(0.3);
+        draw_segment(&layer, LEFT, y, RIGHT, y);
+    };
+
+    // Thông tin phiếu thu
+    separator(y);
+    y -= 9.0;
+    let ma_khach = d.ma_khach_thue.map(|v| v.to_string()).unwrap_or_default();
+    let rows = [
+        ("Mã phiếu thu:", d.ma_phieu_thu.to_string()),
+        ("Mã hóa đơn:", d.ma_hoa_don.to_string()),
+        ("Mã khách ĐD:", ma_khach),
+        ("Tên khách ĐD:", truncate(&d.ten_khach_thue, 40)),
+        ("Ngày thu:", ngay_thu),
+    ];
+    for (label, value) in rows {
+        draw_text(&layer, &font, unicode, label, LEFT, y, 11.0);
+        draw_right(&layer, &font, unicode, &value, RIGHT, y, 11.0);
+        y -= 8.0;
+    }
+
+    // Số tiền
+    separator(y + 2.0);
+    y -= 7.0;
+    for (label, amount) in [
+        ("Tiền nợ:", d.tong_tien_hoa_don),
+        ("Đã trả:", d.so_tien_thu),
+    ] {
+        draw_text(&layer, &font, unicode, label, LEFT, y, 11.0);
+        set_text_color(&layer, 0.85, 0.0, 0.0);
+        let money = formatted_money(amount, unicode);
+        let x = RIGHT - text_width(&display_text(&money, unicode), 12.5);
+        draw_bold_text(&layer, &font, unicode, &money, x, y, 12.5);
+        set_text_color(&layer, 0.0, 0.0, 0.0);
+        y -= 9.0;
+    }
+
+    // Lưu ý
+    separator(y + 3.0);
+    y -= 5.0;
+    let note =
+        "Lưu ý: - Số tiền trên có thể bao gồm phí trọ, phí dịch vụ và tiền nợ theo quy định \
+                của phòng cung cấp. - Quý khách vui lòng kiểm tra và đóng phí đúng hạn để đảm bảo \
+                không bị đưa vào danh sách nợ xấu theo quy định.";
+    set_text_color(&layer, 0.3, 0.3, 0.3);
+    for line in wrap_text(note, 9.0, RIGHT - LEFT) {
+        draw_text(&layer, &font, unicode, &line, LEFT, y, 9.0);
+        y -= 4.6;
+    }
+    set_text_color(&layer, 0.0, 0.0, 0.0);
+
+    // Chữ ký
+    let sign_y = (y - 12.0).min(48.0);
+    for (title, x) in [
+        ("Người nộp tiền", WIDTH * 0.27),
+        ("Người thu tiền", WIDTH * 0.73),
+    ] {
+        draw_bold_centered(&layer, &font, unicode, title, x, sign_y, 10.0);
+        draw_centered(
+            &layer,
+            &font,
+            unicode,
+            "(Ký và ghi rõ họ tên)",
+            x,
+            sign_y - 5.0,
+            8.0,
+        );
+    }
+
+    doc.save_to_bytes().map_err(|e| e.to_string())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn receipt_pdf_generates_document() {
+        let data = ReceiptPdfData {
+            ma_phieu_thu: 7,
+            ma_hoa_don: 3,
+            ma_khach_thue: Some(12),
+            ten_khach_thue: "Nguyễn Văn A".into(),
+            ten_chu_tro: "Trần Thị B".into(),
+            dia_chi_phong: "1 Đường Mẫu, Phường Bến Nghé, Quận 1, TP. Hồ Chí Minh".into(),
+            ngay_thu: NaiveDate::from_ymd_opt(2026, 5, 4),
+            so_tien_thu: 1_500_000,
+            tong_tien_hoa_don: 2_123_000,
+            thang: Some(5),
+            nam: Some(2026),
+        };
+
+        let pdf = receipt_pdf(&data, None).expect("receipt PDF should render");
+
+        assert!(pdf.starts_with(b"%PDF-"));
+        assert!(pdf.len() > 1_000);
+    }
+
+    #[test]
+    fn wrap_text_splits_long_text() {
+        let lines = wrap_text("một hai ba bốn năm sáu bảy tám chín mười", 10.0, 20.0);
+        assert!(lines.len() > 1);
+        assert_eq!(lines.join(" "), "một hai ba bốn năm sáu bảy tám chín mười");
+    }
 
     #[test]
     fn invoice_pdf_generates_printable_receipt() {

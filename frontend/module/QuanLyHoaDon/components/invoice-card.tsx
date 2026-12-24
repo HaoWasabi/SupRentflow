@@ -137,10 +137,10 @@ export default function InvoiceCardComponent({ invoice, onDelete }: InvoiceCardP
 
     try {
       await printInvoice(Number(invoice.maHoaDon))
-      showSuccess(language === "vi" ? "Tải file PDF thành công" : "PDF downloaded successfully")
+      showSuccess(language === "vi" ? "Tải hóa đơn thành công" : "Invoice downloaded successfully")
     } catch (err) {
-      console.error("Error downloading PDF:", err)
-      showError(language === "vi" ? "Có lỗi khi tải file PDF" : "Error downloading PDF")
+      console.error("Error downloading invoice PDF:", err)
+      showError(language === "vi" ? "Có lỗi khi tải hóa đơn" : "Error downloading invoice")
     }
   }
 
@@ -313,7 +313,7 @@ export default function InvoiceCardComponent({ invoice, onDelete }: InvoiceCardP
                       className="rounded-lg hover:bg-blue-50 text-blue-700 font-medium"
                     >
                       <Download className="h-4 w-4 mr-2" />
-                      {language === "vi" ? "Tải phiếu thu (PDF)" : "Download receipt (PDF)"}
+                      {language === "vi" ? "Tải hóa đơn (PDF)" : "Download invoice (PDF)"}
                     </DropdownMenuItem>
                     
                     <DropdownMenuSeparator />

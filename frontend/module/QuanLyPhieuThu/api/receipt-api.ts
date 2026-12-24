@@ -405,7 +405,7 @@ export async function printReceipt(id: number): Promise<ApiResponse<void>> {
         const blob = await response.blob();
         const fileName = getFileNameFromDisposition(
             response.headers.get("Content-Disposition"),
-            `PhieuThu_${id}.docx`,
+            `PhieuThu_${id}.pdf`,
         );
         saveBlob(blob, fileName);
 
