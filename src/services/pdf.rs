@@ -547,23 +547,27 @@ pub fn receipt_pdf(d: &ReceiptPdfData, font_path: Option<&str>) -> Result<Vec<u8
     }
     set_text_color(&layer, 0.0, 0.0, 0.0);
 
-    // Chữ ký
+    // Chữ ký người thu tiền (góc phải)
     let sign_y = (y - 12.0).min(48.0);
-    for (title, x) in [
-        ("Người nộp tiền", WIDTH * 0.27),
-        ("Người thu tiền", WIDTH * 0.73),
-    ] {
-        draw_bold_centered(&layer, &font, unicode, title, x, sign_y, 10.0);
-        draw_centered(
-            &layer,
-            &font,
-            unicode,
-            "(Ký và ghi rõ họ tên)",
-            x,
-            sign_y - 5.0,
-            8.0,
-        );
-    }
+    let sign_x = WIDTH * 0.73;
+    draw_bold_centered(
+        &layer,
+        &font,
+        unicode,
+        "Người thu tiền",
+        sign_x,
+        sign_y,
+        10.0,
+    );
+    draw_centered(
+        &layer,
+        &font,
+        unicode,
+        "(Ký và ghi rõ họ tên)",
+        sign_x,
+        sign_y - 5.0,
+        8.0,
+    );
 
     doc.save_to_bytes().map_err(|e| e.to_string())
 }
