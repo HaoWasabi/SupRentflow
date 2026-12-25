@@ -9,7 +9,7 @@
 
 use axum::{
     extract::{Path, State},
-    http::{header, HeaderMap, StatusCode},
+    http::{header, StatusCode},
     response::{IntoResponse, Response},
     routing::{get, post},
     Json, Router,
@@ -22,13 +22,14 @@ use sqlx::{FromRow, MySql, MySqlPool, Transaction};
 
 use crate::{
     access::{own_contract, own_invoice, own_receipt, own_tenant},
-    auth::{current_user, AuthUser},
+    auth::AuthUser,
     error::{AppError, AppResult},
     extract::{opt_decimal, opt_i32, JsonBody},
     modules::{
         hoa_don::find_invoice, hop_dong_khach_thue::main_tenant, hop_dong_phong::find_contract,
         khach_thue::find_khach_thue, phong::find_phong, tai_khoan::find_by_id,
     },
+    rbac::audit,
     response::{v2, v2_status},
     services::pdf::{receipt_pdf, ReceiptPdfData},
     state::AppState,
@@ -211,26 +212,25 @@ async fn get_all(State(s): State<AppState>, user: AuthUser) -> AppResult<Json<Va
         "JOIN hoa_don hd ON hd.ma_hoa_don = pt.ma_hoa_don \
          JOIN hop_dong_phong hdp ON hdp.ma_hop_dong_phong = hd.ma_hop_dong_phong \
          WHERE hdp.ma_quan_ly = ? ORDER BY pt.ma_phieu_thu",
-        Some(user.id),
+        Some(user.legacy_owner_id),
     )
     .await?;
     Ok(v2("success", list))
 }
 
-async fn user_receipts(s: &AppState, headers: &HeaderMap) -> AppResult<Vec<PhieuThu>> {
-    let user = current_user(s, headers).await?;
+async fn user_receipts(s: &AppState, user: &AuthUser) -> AppResult<Vec<PhieuThu>> {
     query(
         &s.db,
         "JOIN hoa_don hd ON hd.ma_hoa_don = pt.ma_hoa_don \
          JOIN hop_dong_phong hdp ON hdp.ma_hop_dong_phong = hd.ma_hop_dong_phong \
          WHERE hdp.ma_quan_ly = ? AND pt.trang_thai <> 'daXoa' ORDER BY pt.ma_phieu_thu",
-        Some(user.ma_tai_khoan),
+        Some(user.legacy_owner_id),
     )
     .await
 }
 
-async fn get_active(State(s): State<AppState>, headers: HeaderMap) -> Response {
-    match user_receipts(&s, &headers).await {
+async fn get_active(State(s): State<AppState>, user: AuthUser) -> Response {
+    match user_receipts(&s, &user).await {
         Ok(list) => v2("success", list).into_response(),
         Err(e) => v2_status(StatusCode::BAD_REQUEST, "error", e.message()).into_response(),
     }
@@ -241,7 +241,7 @@ async fn get_by_id(
     user: AuthUser,
     Path(id): Path<i32>,
 ) -> AppResult<Json<Value>> {
-    own_receipt(&s.db, user.id, id).await?;
+    own_receipt(&s.db, user.legacy_owner_id, id).await?;
     Ok(v2("success", find_receipt(&s.db, id).await?))
 }
 
@@ -250,7 +250,7 @@ async fn by_invoice(
     user: AuthUser,
     Path(id): Path<i32>,
 ) -> AppResult<Json<Value>> {
-    own_invoice(&s.db, user.id, id).await?;
+    own_invoice(&s.db, user.legacy_owner_id, id).await?;
     Ok(v2(
         "success",
         query(
@@ -267,7 +267,7 @@ async fn by_tenant(
     user: AuthUser,
     Path(id): Path<i32>,
 ) -> AppResult<Json<Value>> {
-    own_tenant(&s.db, user.id, id).await?;
+    own_tenant(&s.db, user.legacy_owner_id, id).await?;
     Ok(v2(
         "success",
         query(
@@ -295,7 +295,7 @@ async fn create(
     JsonBody(req): JsonBody<PhieuThuRequest>,
 ) -> AppResult<(StatusCode, Json<Value>)> {
     let invoice_id = req.ma_hoa_don.unwrap_or(0);
-    own_invoice(&s.db, user.id, invoice_id).await?;
+    own_invoice(&s.db, user.legacy_owner_id, invoice_id).await?;
     let tenant_id = req.ma_khach_hang.unwrap_or(0);
     let so_tien = req
         .so_tien_thu
@@ -389,7 +389,7 @@ async fn update(
     Path(id): Path<i32>,
     JsonBody(req): JsonBody<PhieuThuRequest>,
 ) -> AppResult<Json<Value>> {
-    own_receipt(&s.db, user.id, id).await?;
+    own_receipt(&s.db, user.legacy_owner_id, id).await?;
     sqlx::query("UPDATE phieu_thu SET ghi_chu = ?, cap_nhat_lan_cuoi = ? WHERE ma_phieu_thu = ?")
         .bind(&req.ghi_chu)
         .bind(Local::now().date_naive())
@@ -405,7 +405,7 @@ async fn cancel(
     user: AuthUser,
     Path(id): Path<i32>,
 ) -> AppResult<Json<Value>> {
-    own_receipt(&s.db, user.id, id).await?;
+    own_receipt(&s.db, user.legacy_owner_id, id).await?;
     let mut tx = s.db.begin().await?;
 
     let receipt: (Option<i32>, Option<Decimal>, Option<String>) = sqlx::query_as(
@@ -446,6 +446,15 @@ async fn cancel(
     .await?;
     tx.commit().await?;
 
+    audit::record_business(
+        &s.db,
+        &user,
+        "receipt.cancel",
+        "receipt",
+        id,
+        serde_json::json!({ "invoiceId": invoice_id, "amount": so_tien.to_string() }),
+    )
+    .await;
     Ok(v2("success", find_receipt(&s.db, id).await?))
 }
 
@@ -456,7 +465,7 @@ async fn debt_collection(
     JsonBody(req): JsonBody<ThuNoRequest>,
 ) -> AppResult<(StatusCode, Json<Value>)> {
     let contract_id = req.ma_hop_dong_phong.unwrap_or(0);
-    own_contract(&s.db, user.id, contract_id).await?;
+    own_contract(&s.db, user.legacy_owner_id, contract_id).await?;
     let so_tien = req
         .so_tien_thu
         .filter(|v| *v > Decimal::ZERO)
@@ -477,6 +486,15 @@ async fn debt_collection(
     }
     let created = apply_allocation(&mut tx, &invoices, so_tien, tenant_id, None).await?;
     tx.commit().await?;
+    audit::record_business(
+        &s.db,
+        &user,
+        "receipt.debt_collection",
+        "contract",
+        contract_id,
+        serde_json::json!({ "amount": so_tien.to_string(), "receiptIds": created }),
+    )
+    .await;
 
     let mut receipts = Vec::with_capacity(created.len());
     for id in created {
@@ -490,7 +508,7 @@ async fn print(
     user: AuthUser,
     Path(id): Path<i32>,
 ) -> AppResult<Response> {
-    own_receipt(&s.db, user.id, id).await?;
+    own_receipt(&s.db, user.legacy_owner_id, id).await?;
     let receipt = find_receipt(&s.db, id).await?;
     let invoice_id = receipt.ma_hoa_don.unwrap_or(0);
     let invoice = find_invoice(&s.db, invoice_id).await?.ok_or_else(|| {

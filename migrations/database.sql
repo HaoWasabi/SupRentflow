@@ -1,6 +1,7 @@
 -- Script MySQL 8.0.16+ dựng schema mới và nạp dữ liệu demo.
--- CẢNH BÁO: script xóa toàn bộ dữ liệu trong 18 bảng nghiệp vụ bên dưới.
--- CSDL V2 đang có dữ liệu: dùng migrations/v3_room_details.sql thay vì script này.
+-- CẢNH BÁO: script xóa toàn bộ dữ liệu trong 18 bảng nghiệp vụ và 8 bảng workspace/RBAC bên dưới.
+-- CSDL đang có dữ liệu: dùng migrations/v3_room_details.sql, v4_workspace_rbac.sql thay vì script này.
+-- Dựng mới: chạy script này rồi chạy migrations/v4_workspace_rbac.sql.
 -- Sao lưu trước: mysqldump -u root -p so_tro_online > backup.sql
 -- Tạo CSDL nếu chưa có: mysql -u root -p -e "CREATE DATABASE IF NOT EXISTS so_tro_online CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci"
 -- Chạy: mysql -u root -p so_tro_online < migrations/database.sql
@@ -21,6 +22,17 @@
 --   * P301 đang bảo trì; P202/P302 trống; khách Mai Thị Kim đã xóa.
 
 SET NAMES utf8mb4;
+
+-- Bảng V4 (workspace/RBAC) tham chiếu tai_khoan nên phải xóa trước. Sau khi chạy script này,
+-- chạy tiếp migrations/v4_workspace_rbac.sql để tạo lại workspace cho các tài khoản demo.
+DROP TABLE IF EXISTS `nhat_ky_kiem_toan`;
+DROP TABLE IF EXISTS `loi_moi_khong_gian`;
+DROP TABLE IF EXISTS `thanh_vien_vai_tro`;
+DROP TABLE IF EXISTS `vai_tro_quyen`;
+DROP TABLE IF EXISTS `quyen`;
+DROP TABLE IF EXISTS `vai_tro`;
+DROP TABLE IF EXISTS `thanh_vien_khong_gian`;
+DROP TABLE IF EXISTS `khong_gian_lam_viec`;
 
 DROP TABLE IF EXISTS `phieu_thu`;
 DROP TABLE IF EXISTS `chi_tiet_hoa_don`;

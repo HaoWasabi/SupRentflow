@@ -4,7 +4,7 @@
 
 use axum::{
     extract::{Path, State},
-    http::{HeaderMap, StatusCode},
+    http::StatusCode,
     response::{IntoResponse, Response},
     routing::get,
     Json, Router,
@@ -17,7 +17,7 @@ use sqlx::{FromRow, MySql, MySqlPool, Transaction};
 
 use crate::{
     access::{own_room, own_usage},
-    auth::{current_user, AuthUser},
+    auth::AuthUser,
     error::{AppError, AppResult},
     extract::{opt_date, opt_decimal, opt_i32, JsonBody},
     modules::phong::find_phong,
@@ -381,42 +381,38 @@ async fn get_all(State(s): State<AppState>, user: AuthUser) -> AppResult<Json<Va
         fetch_all(
             &s.db,
             format!("{SELECT} WHERE p.ma_quan_ly = ? ORDER BY s.id"),
-            Some(user.id),
+            Some(user.legacy_owner_id),
         )
         .await?,
     ))
 }
 
-async fn user_usage(s: &AppState, headers: &HeaderMap) -> AppResult<Vec<SuDungDichVu>> {
-    let user = current_user(s, headers).await?;
-    active_by_manager(&s.db, user.ma_tai_khoan).await
-}
-
-async fn get_active(State(s): State<AppState>, headers: HeaderMap) -> Response {
-    match user_usage(&s, &headers).await {
+async fn get_active(State(s): State<AppState>, user: AuthUser) -> Response {
+    match active_by_manager(&s.db, user.legacy_owner_id).await {
         Ok(list) => v2("success", list).into_response(),
         Err(e) => v2_status(StatusCode::BAD_REQUEST, "error", e.message()).into_response(),
     }
 }
 
+/// Giữ tương thích API cũ: `ma_quan_ly` trên đường dẫn phải đúng chủ dữ liệu (legacy owner) của
+/// workspace người gọi; giá trị khác (tồn tại hay không) đều bị từ chối như nhau.
 async fn manager_usage(
     s: &AppState,
-    headers: &HeaderMap,
+    user: &AuthUser,
     ma_quan_ly: i32,
 ) -> AppResult<Option<Vec<SuDungDichVu>>> {
-    let user = current_user(s, headers).await?;
-    if user.ma_tai_khoan != ma_quan_ly {
+    if user.legacy_owner_id != ma_quan_ly {
         return Ok(None);
     }
-    Ok(Some(active_by_manager(&s.db, ma_quan_ly).await?))
+    Ok(Some(active_by_manager(&s.db, user.legacy_owner_id).await?))
 }
 
 async fn get_by_manager(
     State(s): State<AppState>,
-    headers: HeaderMap,
+    user: AuthUser,
     Path(ma_quan_ly): Path<i32>,
 ) -> Response {
-    match manager_usage(&s, &headers, ma_quan_ly).await {
+    match manager_usage(&s, &user, ma_quan_ly).await {
         Ok(Some(list)) => v2("success", list).into_response(),
         Ok(None) => v2_status(
             StatusCode::FORBIDDEN,
@@ -433,7 +429,7 @@ async fn get_by_id(
     user: AuthUser,
     Path(id): Path<i32>,
 ) -> AppResult<Json<Value>> {
-    own_usage(&s.db, user.id, id).await?;
+    own_usage(&s.db, user.legacy_owner_id, id).await?;
     let usage = find_usage(&s.db, id).await?.ok_or_else(|| not_found(id))?;
     Ok(v2("success", usage))
 }
@@ -443,7 +439,7 @@ async fn get_by_room(
     user: AuthUser,
     Path(ma_phong): Path<i32>,
 ) -> AppResult<Json<Value>> {
-    own_room(&s.db, user.id, ma_phong).await?;
+    own_room(&s.db, user.legacy_owner_id, ma_phong).await?;
     let list = fetch_all(
         &s.db,
         format!("{SELECT} WHERE s.phong_ma_phong = ? AND s.trang_thai = 'hoatDong' ORDER BY s.thang_nam DESC"),
@@ -462,7 +458,7 @@ async fn create(
         .thang_nam
         .ok_or_else(|| AppError::bad_request("thangNam không được để trống"))?;
     let room_id = req.ma_phong.unwrap_or(0);
-    own_room(&s.db, user.id, room_id).await?;
+    own_room(&s.db, user.legacy_owner_id, room_id).await?;
     let room = find_phong(&s.db, room_id)
         .await?
         .ok_or_else(|| AppError::not_found(format!("không tìm thấy phòng id: {room_id}")))?;
@@ -521,7 +517,7 @@ async fn create(
     .await?;
 
     let id = result.last_insert_id() as i32;
-    write_usage_details(&mut tx, id, user.id, &service_details).await?;
+    write_usage_details(&mut tx, id, user.legacy_owner_id, &service_details).await?;
     tx.commit().await?;
     let usage = find_usage(&s.db, id).await?.ok_or_else(|| not_found(id))?;
     Ok(v2_status(StatusCode::CREATED, "success", usage))
@@ -533,7 +529,7 @@ async fn update(
     Path(id): Path<i32>,
     JsonBody(mut req): JsonBody<SuDungDichVuRequest>,
 ) -> AppResult<Json<Value>> {
-    own_usage(&s.db, user.id, id).await?;
+    own_usage(&s.db, user.legacy_owner_id, id).await?;
     let current = find_usage(&s.db, id).await?.ok_or_else(|| not_found(id))?;
     let details = req
         .chi_tiet_dich_vu
@@ -545,7 +541,7 @@ async fn update(
         .bind(id)
         .execute(&mut *tx)
         .await?;
-    write_usage_details(&mut tx, id, user.id, &details).await?;
+    write_usage_details(&mut tx, id, user.legacy_owner_id, &details).await?;
     tx.commit().await?;
     let usage = find_usage(&s.db, id).await?.ok_or_else(|| not_found(id))?;
     Ok(v2("success", usage))
@@ -556,7 +552,7 @@ async fn remove(
     user: AuthUser,
     Path(id): Path<i32>,
 ) -> AppResult<Json<Value>> {
-    own_usage(&s.db, user.id, id).await?;
+    own_usage(&s.db, user.legacy_owner_id, id).await?;
     let current = find_usage(&s.db, id).await?.ok_or_else(|| not_found(id))?;
     ensure_not_invoiced(&s.db, &current).await?;
     sqlx::query("UPDATE su_dung_dich_vu SET trang_thai = 'daXoa' WHERE id = ?")

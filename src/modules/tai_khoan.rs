@@ -12,7 +12,7 @@ use axum::{
 use chrono::{Duration, Local, NaiveDate, NaiveDateTime};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use sqlx::{FromRow, MySqlPool};
+use sqlx::{FromRow, MySql, MySqlPool, Transaction};
 
 use crate::{
     auth::{
@@ -21,6 +21,8 @@ use crate::{
     },
     error::{AppError, AppResult},
     extract::{opt_date, opt_i32, JsonBody},
+    modules::workspace,
+    rbac::store::{create_workspace_for_owner, default_workspace_name, load_member_context},
     response::api,
     state::AppState,
     utils::{fmt_date, fmt_datetime},
@@ -131,8 +133,12 @@ pub struct NewTaiKhoan<'a> {
     pub trang_thai: &'a str,
 }
 
-/// Tạo tài khoản mới, trả về mã tài khoản.
-pub async fn insert_tai_khoan(db: &MySqlPool, tk: NewTaiKhoan<'_>) -> AppResult<i32> {
+/// Chèn tài khoản trong transaction của người gọi, KHÔNG tạo workspace
+/// (dùng khi chấp nhận lời mời: tài khoản gia nhập workspace có sẵn).
+pub async fn insert_tai_khoan_tx(
+    tx: &mut Transaction<'_, MySql>,
+    tk: NewTaiKhoan<'_>,
+) -> AppResult<i32> {
     let result = sqlx::query(
         "INSERT INTO tai_khoan (ma_can_cuoc, email, ho_ten, dien_thoai, thuong_tru, ngay_sinh, \
          mat_khau, ngay_tao, trang_thai) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
@@ -146,9 +152,20 @@ pub async fn insert_tai_khoan(db: &MySqlPool, tk: NewTaiKhoan<'_>) -> AppResult<
     .bind(tk.mat_khau_hash)
     .bind(Local::now().naive_local())
     .bind(tk.trang_thai)
-    .execute(db)
+    .execute(&mut **tx)
     .await?;
     Ok(result.last_insert_id() as i32)
+}
+
+/// Tạo tài khoản mới (đăng ký / OAuth lần đầu) kèm workspace riêng: tài khoản là Chủ sở hữu và
+/// `legacy_owner_id` = mã tài khoản, trong cùng một transaction. Trả về mã tài khoản.
+pub async fn insert_tai_khoan(db: &MySqlPool, tk: NewTaiKhoan<'_>) -> AppResult<i32> {
+    let workspace_name = default_workspace_name(tk.ho_ten, tk.email);
+    let mut tx = db.begin().await?;
+    let id = insert_tai_khoan_tx(&mut tx, tk).await?;
+    create_workspace_for_owner(&mut tx, id, &workspace_name).await?;
+    tx.commit().await?;
+    Ok(id)
 }
 
 // ============================================================================
@@ -258,19 +275,28 @@ pub fn build_login_response(state: &AppState, tk: &TaiKhoan) -> AppResult<LoginR
 // Router
 // ============================================================================
 
-pub fn router() -> Router<AppState> {
+/// Route công khai (allowlist): đăng nhập, đăng ký, làm mới token, khôi phục mật khẩu, nhận lời mời.
+/// Khớp `rbac::policy::PUBLIC_ROUTES`.
+pub fn public_router() -> Router<AppState> {
     Router::new()
         .route("/login", post(login))
         .route("/register", post(register))
         .route("/refresh", post(refresh))
-        .route("/me", get(me))
-        .route("/user-info", get(user_info))
         .route("/request-password-reset", post(request_password_reset))
         .route("/validate-reset-token", get(validate_reset_token))
         .route(
             "/reset-password-with-token",
             post(reset_password_with_token),
         )
+        .route("/invitation-preview", post(workspace::invitation_preview))
+        .route("/accept-invitation", post(workspace::accept_invitation))
+}
+
+/// Route tài khoản của chính người dùng: phải qua `require_auth` (xem `rbac::policy::ROUTES`).
+pub fn protected_router() -> Router<AppState> {
+    Router::new()
+        .route("/me", get(me))
+        .route("/user-info", get(user_info))
         .route("/update-user-information", put(update_user_information))
         .route("/change-password", put(change_password))
 }
@@ -292,6 +318,10 @@ async fn login(State(state): State<AppState>, JsonBody(req): JsonBody<LoginReque
 
     match authenticate(&state, &email, req.password).await {
         Ok(resp) => api(200, "Login successful", resp).into_response(),
+        Err(AppError::Message(StatusCode::FORBIDDEN, msg)) => {
+            tracing::warn!("Login refused for email {email}: {msg}");
+            reply(403, &msg)
+        }
         Err(e) => {
             tracing::warn!("Login failed for email {email}: {e}");
             reply(401, "Invalid credentials")
@@ -313,6 +343,15 @@ async fn authenticate(
     };
     if !ok {
         return Err(AppError::bad_request("Invalid password"));
+    }
+    // Thành viên bị khóa / workspace bị khóa không nhận được token (chỉ báo sau khi mật khẩu đúng).
+    if load_member_context(&state.db, tk.ma_tai_khoan)
+        .await?
+        .is_none()
+    {
+        return Err(AppError::forbidden(
+            "Tài khoản không còn quyền truy cập workspace",
+        ));
     }
     build_login_response(state, &tk)
 }
@@ -391,7 +430,11 @@ async fn refresh(State(state): State<AppState>, headers: HeaderMap) -> Response 
     // Không cấp token mới cho tài khoản đã bị xóa
     let email = match validate_refresh_token(&state.config.jwt_secret, token) {
         Some(email) => match find_active_by_email(&state.db, &email).await {
-            Ok(Some(_)) => Some(email),
+            // Thành viên bị khóa không làm mới được token.
+            Ok(Some(tk)) => match load_member_context(&state.db, tk.ma_tai_khoan).await {
+                Ok(Some(_)) => Some(email),
+                _ => None,
+            },
             _ => None,
         },
         None => None,

@@ -7,7 +7,7 @@ use std::collections::BTreeSet;
 
 use axum::{
     extract::{Path, Query, State},
-    http::{header, HeaderMap, StatusCode},
+    http::{header, StatusCode},
     response::{IntoResponse, Response},
     routing::{delete, get, post},
     Json, Router,
@@ -20,7 +20,7 @@ use sqlx::{FromRow, MySql, MySqlPool, Transaction};
 
 use crate::{
     access::{own_contract, own_room, own_tenant},
-    auth::{current_user, AuthUser},
+    auth::AuthUser,
     error::{AppError, AppResult},
     extract::{opt_bool, opt_date, opt_decimal, opt_i32, opt_i32_vec, JsonBody},
     modules::{
@@ -31,6 +31,7 @@ use crate::{
         phong::{find_phong, Phong},
         tai_khoan::{find_active_by_id, find_by_id, TaiKhoan},
     },
+    rbac::audit,
     services::{
         docx::{self, ContractDocData, ContractServiceDoc, PersonInfo},
         email::{escape_html, render_raw, render_template},
@@ -180,30 +181,42 @@ pub async fn contracts_without_invoice(
 
 /// Chuyển hợp đồng hết hạn sang `daXoa`, cho khách rời phòng và trả phòng (chạy hằng ngày lúc 00:30).
 /// Không đặt `ngay_thanh_ly`: tháng cuối vẫn được lập hóa đơn và tiền cọc được quyết toán khi thanh lý.
-pub async fn update_expired_contracts(db: &MySqlPool) -> AppResult<u64> {
+///
+/// `manager_id = None`: mọi chủ trọ (chỉ dành cho bộ lập lịch của hệ thống). Từ API luôn truyền
+/// `Some(legacy_owner_id)` để một workspace không thể tác động tới workspace khác.
+pub async fn update_expired_contracts(db: &MySqlPool, manager_id: Option<i32>) -> AppResult<u64> {
     let today = Local::now().date_naive();
     let mut tx = db.begin().await?;
     sqlx::query(
         "UPDATE hop_dong_khach_thue hdkt \
          JOIN hop_dong_phong hdp ON hdp.ma_hop_dong_phong = hdkt.ma_hop_dong_phong \
          SET hdkt.trang_thai = 'daRa', hdkt.ngay_ra_o = hdp.ngay_ket_thuc \
-         WHERE hdp.trang_thai = 'hoatDong' AND hdp.ngay_ket_thuc < ? AND hdkt.trang_thai = 'hoatDong'",
+         WHERE hdp.trang_thai = 'hoatDong' AND hdp.ngay_ket_thuc < ? AND hdkt.trang_thai = 'hoatDong' \
+           AND (? IS NULL OR hdp.ma_quan_ly = ?)",
     )
     .bind(today)
+    .bind(manager_id)
+    .bind(manager_id)
     .execute(&mut *tx)
     .await?;
     sqlx::query(
         "UPDATE phong p JOIN hop_dong_phong hdp ON hdp.ma_phong = p.ma_phong \
          SET p.trang_thai = 'phongTrong' \
-         WHERE hdp.trang_thai = 'hoatDong' AND hdp.ngay_ket_thuc < ? AND p.trang_thai = 'hoatDong'",
+         WHERE hdp.trang_thai = 'hoatDong' AND hdp.ngay_ket_thuc < ? AND p.trang_thai = 'hoatDong' \
+           AND (? IS NULL OR hdp.ma_quan_ly = ?)",
     )
     .bind(today)
+    .bind(manager_id)
+    .bind(manager_id)
     .execute(&mut *tx)
     .await?;
     let updated = sqlx::query(
-        "UPDATE hop_dong_phong SET trang_thai = 'daXoa' WHERE trang_thai = 'hoatDong' AND ngay_ket_thuc < ?",
+        "UPDATE hop_dong_phong SET trang_thai = 'daXoa' \
+         WHERE trang_thai = 'hoatDong' AND ngay_ket_thuc < ? AND (? IS NULL OR ma_quan_ly = ?)",
     )
     .bind(today)
+    .bind(manager_id)
+    .bind(manager_id)
     .execute(&mut *tx)
     .await?
     .rows_affected();
@@ -217,19 +230,30 @@ pub async fn update_expired_contracts(db: &MySqlPool) -> AppResult<u64> {
 /// Đồng bộ trạng thái phòng với hợp đồng (chạy hằng ngày lúc 01:00).
 ///
 /// Khác bản Java: không đụng tới phòng `baoTri` / `daXoa` (bản Java ghi đè mọi phòng).
-pub async fn sync_room_status_with_contracts(db: &MySqlPool) -> AppResult<()> {
+///
+/// `manager_id = None`: mọi chủ trọ (chỉ bộ lập lịch); từ API luôn giới hạn theo workspace người gọi.
+pub async fn sync_room_status_with_contracts(
+    db: &MySqlPool,
+    manager_id: Option<i32>,
+) -> AppResult<()> {
     sqlx::query(
         "UPDATE phong p SET p.trang_thai = 'hoatDong' \
          WHERE p.trang_thai <> 'daXoa' AND p.trang_thai <> 'hoatDong' AND EXISTS ( \
-             SELECT 1 FROM hop_dong_phong hdp WHERE hdp.ma_phong = p.ma_phong AND hdp.trang_thai = 'hoatDong')",
+             SELECT 1 FROM hop_dong_phong hdp WHERE hdp.ma_phong = p.ma_phong AND hdp.trang_thai = 'hoatDong') \
+           AND (? IS NULL OR p.ma_quan_ly = ?)",
     )
+    .bind(manager_id)
+    .bind(manager_id)
     .execute(db)
     .await?;
     sqlx::query(
         "UPDATE phong p SET p.trang_thai = 'phongTrong' \
          WHERE p.trang_thai = 'hoatDong' AND NOT EXISTS ( \
-             SELECT 1 FROM hop_dong_phong hdp WHERE hdp.ma_phong = p.ma_phong AND hdp.trang_thai = 'hoatDong')",
+             SELECT 1 FROM hop_dong_phong hdp WHERE hdp.ma_phong = p.ma_phong AND hdp.trang_thai = 'hoatDong') \
+           AND (? IS NULL OR p.ma_quan_ly = ?)",
     )
+    .bind(manager_id)
+    .bind(manager_id)
     .execute(db)
     .await?;
     tracing::info!("Đồng bộ trạng thái phòng hoàn tất");
@@ -975,12 +999,12 @@ pub struct PageQuery {
 
 async fn active_paged(
     State(s): State<AppState>,
-    headers: HeaderMap,
+    user: AuthUser,
     Query(q): Query<PageQuery>,
 ) -> Response {
     let page = i64::from(q.page.unwrap_or(0).max(0));
     let size = i64::from(q.size.unwrap_or(6)).max(1);
-    match user_contracts(&s, &headers).await {
+    match user_contracts(&s, &user).await {
         Ok(contracts) => {
             let total = contracts.len() as i64;
             let start = (page * size).min(total) as usize;
@@ -1005,20 +1029,19 @@ async fn active_paged(
     }
 }
 
-async fn user_contracts(s: &AppState, headers: &HeaderMap) -> AppResult<Vec<HopDongPhong>> {
-    let user = current_user(s, headers).await?;
-    active_contracts_by_user(&s.db, user.ma_tai_khoan).await
+async fn user_contracts(s: &AppState, user: &AuthUser) -> AppResult<Vec<HopDongPhong>> {
+    active_contracts_by_user(&s.db, user.legacy_owner_id).await
 }
 
-async fn all_active(State(s): State<AppState>, headers: HeaderMap) -> Response {
-    match user_contracts(&s, &headers).await {
+async fn all_active(State(s): State<AppState>, user: AuthUser) -> Response {
+    match user_contracts(&s, &user).await {
         Ok(list) => ok_data(list),
         Err(e) => err_data(e.message()),
     }
 }
 
 async fn get_by_id(State(s): State<AppState>, user: AuthUser, Path(id): Path<i32>) -> Response {
-    if let Err(e) = own_contract(&s.db, user.id, id).await {
+    if let Err(e) = own_contract(&s.db, user.legacy_owner_id, id).await {
         return err_status(e, "");
     }
 
@@ -1034,7 +1057,7 @@ async fn get_contract_services(
     user: AuthUser,
     Path(id): Path<i32>,
 ) -> Response {
-    if let Err(e) = own_contract(&s.db, user.id, id).await {
+    if let Err(e) = own_contract(&s.db, user.legacy_owner_id, id).await {
         return err_status(e, "");
     }
     match dich_vu::contract_services(&s.db, id).await {
@@ -1049,7 +1072,7 @@ async fn create(
     user: AuthUser,
     JsonBody(req): JsonBody<HopDongPhongRequest>,
 ) -> Response {
-    match create_contract(&s, user.id, req).await {
+    match create_contract(&s, user.legacy_owner_id, req).await {
         Ok(c) => ok_data(c),
         Err(e) => err_status(e, ""),
     }
@@ -1061,21 +1084,32 @@ async fn update(
     Path(id): Path<i32>,
     JsonBody(req): JsonBody<HopDongPhongRequest>,
 ) -> Response {
-    if let Err(e) = own_contract(&s.db, user.id, id).await {
+    if let Err(e) = own_contract(&s.db, user.legacy_owner_id, id).await {
         return err_status(e, "");
     }
-    match update_contract(&s.db, user.id, id, req).await {
+    match update_contract(&s.db, user.legacy_owner_id, id, req).await {
         Ok(c) => ok_data(c),
         Err(e) => err_status(e, ""),
     }
 }
 
 async fn remove(State(s): State<AppState>, user: AuthUser, Path(id): Path<i32>) -> Response {
-    if let Err(e) = own_contract(&s.db, user.id, id).await {
+    if let Err(e) = own_contract(&s.db, user.legacy_owner_id, id).await {
         return err_status(e, "");
     }
     match delete_contract(&s.db, id).await {
-        Ok(()) => ok_data("Contract deleted successfully"),
+        Ok(()) => {
+            audit::record_business(
+                &s.db,
+                &user,
+                "contract.terminate",
+                "contract",
+                id,
+                json!({}),
+            )
+            .await;
+            ok_data("Contract deleted successfully")
+        }
         Err(e) => err_status(e, ""),
     }
 }
@@ -1096,7 +1130,7 @@ async fn no_invoice(
     let (Some(thang), Some(nam)) = (q.thang, q.nam) else {
         return err_data("Thiếu tham số thang / nam".into());
     };
-    match contracts_without_invoice(&s.db, thang, nam, Some(user.id)).await {
+    match contracts_without_invoice(&s.db, thang, nam, Some(user.legacy_owner_id)).await {
         Ok(list) => ok_data(list),
         Err(e) => err_data(e.message()),
     }
@@ -1107,7 +1141,7 @@ async fn get_room_tenants(
     user: AuthUser,
     Path(room_id): Path<i32>,
 ) -> Response {
-    if let Err(e) = own_room(&s.db, user.id, room_id).await {
+    if let Err(e) = own_room(&s.db, user.legacy_owner_id, room_id).await {
         return err_status(e, "Error fetching room tenants: ");
     }
     match room_tenants(&s.db, room_id).await {
@@ -1116,16 +1150,16 @@ async fn get_room_tenants(
     }
 }
 
-/// Tác vụ bảo trì toàn hệ thống (idempotent), giữ lại để frontend gọi thủ công.
-async fn update_expired(State(s): State<AppState>) -> Response {
-    match update_expired_contracts(&s.db).await {
+/// Tác vụ bảo trì (idempotent) giới hạn trong workspace của người gọi; bộ lập lịch chạy cho mọi workspace.
+async fn update_expired(State(s): State<AppState>, user: AuthUser) -> Response {
+    match update_expired_contracts(&s.db, Some(user.legacy_owner_id)).await {
         Ok(_) => ok_data("Expired contracts updated successfully"),
         Err(e) => err_data(format!("Error updating expired contracts: {}", e.message())),
     }
 }
 
 async fn debts(State(s): State<AppState>, user: AuthUser, Path(id): Path<i32>) -> Response {
-    if let Err(e) = own_contract(&s.db, user.id, id).await {
+    if let Err(e) = own_contract(&s.db, user.legacy_owner_id, id).await {
         return err_status(e, "Error checking contract debts: ");
     }
     match check_contract_debts(&s.db, id).await {
@@ -1139,7 +1173,7 @@ async fn deposit_refund(
     user: AuthUser,
     Path(id): Path<i32>,
 ) -> Response {
-    if let Err(e) = own_contract(&s.db, user.id, id).await {
+    if let Err(e) = own_contract(&s.db, user.legacy_owner_id, id).await {
         return err_status(e, "Error calculating deposit refund: ");
     }
     match calculate_deposit_refund(&s.db, id).await {
@@ -1172,7 +1206,7 @@ async fn room_status_summary_data(db: &MySqlPool, manager_id: i32) -> AppResult<
 }
 
 async fn room_status_summary(State(s): State<AppState>, user: AuthUser) -> Response {
-    match room_status_summary_data(&s.db, user.id).await {
+    match room_status_summary_data(&s.db, user.legacy_owner_id).await {
         Ok(v) => ok_data(v),
         Err(e) => err_data(format!(
             "Error getting room status summary: {}",
@@ -1181,8 +1215,8 @@ async fn room_status_summary(State(s): State<AppState>, user: AuthUser) -> Respo
     }
 }
 
-async fn sync_room_status(State(s): State<AppState>) -> Response {
-    match sync_room_status_with_contracts(&s.db).await {
+async fn sync_room_status(State(s): State<AppState>, user: AuthUser) -> Response {
+    match sync_room_status_with_contracts(&s.db, Some(user.legacy_owner_id)).await {
         Ok(()) => ok_data("Room statuses synced successfully"),
         Err(e) => err_data(format!("Error syncing room statuses: {}", e.message())),
     }
@@ -1204,8 +1238,8 @@ async fn add_tenant(
     Query(_q): Query<MaxTenantsQuery>,
 ) -> Response {
     let check = async {
-        own_contract(&s.db, user.id, contract_id).await?;
-        own_tenant(&s.db, user.id, tenant_id).await
+        own_contract(&s.db, user.legacy_owner_id, contract_id).await?;
+        own_tenant(&s.db, user.legacy_owner_id, tenant_id).await
     };
     if let Err(e) = check.await {
         return status_err(e, "Error adding tenant to contract: ");
@@ -1224,7 +1258,7 @@ async fn remove_tenant(
     user: AuthUser,
     Path((contract_id, tenant_id)): Path<(i32, i32)>,
 ) -> Response {
-    if let Err(e) = own_contract(&s.db, user.id, contract_id).await {
+    if let Err(e) = own_contract(&s.db, user.legacy_owner_id, contract_id).await {
         return status_err(e, "Error removing tenant from contract: ");
     }
     match hdkt::remove_tenant_from_contract(&s.db, contract_id, tenant_id).await {
@@ -1241,7 +1275,7 @@ async fn contract_tenants(
     user: AuthUser,
     Path(contract_id): Path<i32>,
 ) -> Response {
-    if let Err(e) = own_contract(&s.db, user.id, contract_id).await {
+    if let Err(e) = own_contract(&s.db, user.legacy_owner_id, contract_id).await {
         return status_err(e, "Error getting contract tenants: ");
     }
     match hdkt::contract_tenants(&s.db, contract_id).await {
@@ -1254,7 +1288,7 @@ async fn contract_tenants(
 }
 
 async fn available_tenants(State(s): State<AppState>, user: AuthUser) -> Response {
-    match hdkt::available_tenants(&s.db, user.id).await {
+    match hdkt::available_tenants(&s.db, user.legacy_owner_id).await {
         Ok(list) => status_ok("Available tenants retrieved successfully", list),
         Err(e) => status_err(e, "Error getting available tenants: "),
     }
@@ -1265,7 +1299,7 @@ async fn tenant_active_contracts(
     user: AuthUser,
     Path(tenant_id): Path<i32>,
 ) -> Response {
-    let result = match own_tenant(&s.db, user.id, tenant_id).await {
+    let result = match own_tenant(&s.db, user.legacy_owner_id, tenant_id).await {
         Ok(()) => hdkt::tenant_active_contracts(&s.db, tenant_id).await,
         Err(e) => Err(e),
     };
@@ -1303,11 +1337,22 @@ async fn liquidate(
     Path(id): Path<i32>,
     Query(q): Query<LiquidateQuery>,
 ) -> Response {
-    if let Err(e) = own_contract(&s.db, user.id, id).await {
+    if let Err(e) = own_contract(&s.db, user.legacy_owner_id, id).await {
         return err_status(e, "Error liquidating contract: ");
     }
     match liquidate_contract(&s.db, id, q.force.unwrap_or(false)).await {
-        Ok(v) => ok_data(v),
+        Ok(v) => {
+            audit::record_business(
+                &s.db,
+                &user,
+                "contract.liquidate",
+                "contract",
+                id,
+                json!({ "force": q.force.unwrap_or(false), "result": v.get("refundInfo") }),
+            )
+            .await;
+            ok_data(v)
+        }
         Err(e) => err_status(e, "Error liquidating contract: "),
     }
 }
@@ -1393,7 +1438,7 @@ async fn print_contract(
     user: AuthUser,
     Path(id): Path<i32>,
 ) -> AppResult<Response> {
-    own_contract(&s.db, user.id, id).await?;
+    own_contract(&s.db, user.legacy_owner_id, id).await?;
     let bytes = build_contract_doc(&s, id).await?;
     let disposition = format!("attachment; filename=\"hop-dong-{id}.docx\"");
     Ok((

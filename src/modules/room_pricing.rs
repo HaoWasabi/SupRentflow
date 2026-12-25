@@ -14,6 +14,7 @@ use crate::{
     access::own_room,
     auth::AuthUser,
     error::{AppError, AppResult},
+    rbac::audit,
     response::v2,
     state::AppState,
 };
@@ -164,8 +165,8 @@ async fn analyze_room(
     user: AuthUser,
     Path(room_id): Path<i32>,
 ) -> AppResult<Json<Value>> {
-    own_room(&state.db, user.id, room_id).await?;
-    let response = calculate_and_store(&state, user.id, room_id).await?;
+    own_room(&state.db, user.legacy_owner_id, room_id).await?;
+    let response = calculate_and_store(&state, user.legacy_owner_id, room_id).await?;
     Ok(v2("success", response))
 }
 
@@ -185,18 +186,23 @@ async fn analyze_many(
     }
 
     for room_id in &request.room_ids {
-        own_room(&state.db, user.id, *room_id).await?;
+        own_room(&state.db, user.legacy_owner_id, *room_id).await?;
     }
 
     let mut reports = Vec::with_capacity(request.room_ids.len());
     for room_id in request.room_ids {
-        reports.push(calculate_report(&state, user.id, room_id).await?);
+        reports.push(calculate_report(&state, user.legacy_owner_id, room_id).await?);
     }
 
     let mut tx = state.db.begin().await?;
     for report in &mut reports {
-        report.id =
-            insert_recommendation(&mut tx, user.id, report, report.base_rent_at_analysis).await?;
+        report.id = insert_recommendation(
+            &mut tx,
+            user.legacy_owner_id,
+            report,
+            report.base_rent_at_analysis,
+        )
+        .await?;
     }
     tx.commit().await?;
 
@@ -209,7 +215,7 @@ async fn recommendation_history(
     Path(room_id): Path<i32>,
     Query(query): Query<HistoryQuery>,
 ) -> AppResult<Json<Value>> {
-    own_room(&state.db, user.id, room_id).await?;
+    own_room(&state.db, user.legacy_owner_id, room_id).await?;
     let limit = query.limit.unwrap_or(20);
     if !(1..=100).contains(&limit) {
         return Err(AppError::bad_request(
@@ -227,7 +233,7 @@ async fn recommendation_history(
          WHERE d.ma_phong = ? AND d.ma_quan_ly = ? ORDER BY d.thoi_gian DESC, d.id DESC LIMIT ?",
     )
     .bind(room_id)
-    .bind(user.id)
+    .bind(user.legacy_owner_id)
     .bind(limit)
     .fetch_all(&state.db)
     .await?;
@@ -247,7 +253,7 @@ async fn price_change_history(
     Path(room_id): Path<i32>,
     Query(query): Query<HistoryQuery>,
 ) -> AppResult<Json<Value>> {
-    own_room(&state.db, user.id, room_id).await?;
+    own_room(&state.db, user.legacy_owner_id, room_id).await?;
     let limit = query.limit.unwrap_or(20);
     if !(1..=100).contains(&limit) {
         return Err(AppError::bad_request(
@@ -261,7 +267,7 @@ async fn price_change_history(
          ORDER BY thoi_gian DESC, id DESC LIMIT ?",
     )
     .bind(room_id)
-    .bind(user.id)
+    .bind(user.legacy_owner_id)
     .bind(limit)
     .fetch_all(&state.db)
     .await?;
@@ -289,8 +295,8 @@ async fn apply_recommendation(
          WHERE d.id = ? AND d.ma_quan_ly = ? AND p.ma_quan_ly = ? FOR UPDATE",
     )
     .bind(recommendation_id)
-    .bind(user.id)
-    .bind(user.id)
+    .bind(user.legacy_owner_id)
+    .bind(user.legacy_owner_id)
     .fetch_optional(&mut *tx)
     .await?
     .ok_or_else(|| AppError::not_found("Không tìm thấy đề xuất giá"))?;
@@ -318,7 +324,7 @@ async fn apply_recommendation(
              FROM phong p WHERE p.ma_phong = ? AND p.ma_quan_ly = ? FOR UPDATE",
         )
         .bind(context.ma_phong)
-        .bind(user.id)
+        .bind(user.legacy_owner_id)
         .fetch_optional(&mut *tx)
         .await?
         .ok_or_else(|| AppError::not_found("Không tìm thấy phòng"))?;
@@ -337,7 +343,7 @@ async fn apply_recommendation(
     )
     .bind(new_price)
     .bind(context.ma_phong)
-    .bind(user.id)
+    .bind(user.legacy_owner_id)
     .execute(&mut *tx)
     .await?;
     if update.rows_affected() != 1 {
@@ -350,7 +356,7 @@ async fn apply_recommendation(
          VALUES (?, ?, ?, ?, ?, ?)",
     )
     .bind(context.ma_phong)
-    .bind(user.id)
+    .bind(user.legacy_owner_id)
     .bind(recommendation_id)
     .bind(current_base_rent)
     .bind(new_price)
@@ -360,6 +366,19 @@ async fn apply_recommendation(
 
     tx.commit().await?;
 
+    audit::record_business(
+        &state.db,
+        &user,
+        "pricing.apply",
+        "room",
+        context.ma_phong,
+        serde_json::json!({
+            "recommendationId": recommendation_id,
+            "oldPrice": current_base_rent.map(|d| d.to_string()),
+            "newPrice": new_price.to_string(),
+        }),
+    )
+    .await;
     Ok(v2(
         "success",
         serde_json::json!({

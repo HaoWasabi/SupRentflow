@@ -22,6 +22,7 @@ import { Toast } from "@/components/toast"
 import { useRouter } from "next/navigation"
 import InvoiceDetailDialog from "./invoice-detail-dialog"
 import InvoiceCancellationDialog from "./invoice-cancellation-dialog"
+import { useCan } from "@/zustand/permission-store"
 
 interface InvoiceCardProps {
   invoice: Invoice
@@ -34,6 +35,8 @@ export default function InvoiceCardComponent({ invoice, onDelete }: InvoiceCardP
   const { toast, showSuccess, showError, removeToast } = useToast()
   const [isDeleting, setIsDeleting] = useState(false)
   const router = useRouter()
+  // Chỉ ẩn nút; backend vẫn yêu cầu quyền invoices.void.
+  const canVoid = useCan("invoices.void")
 
   // --- map trạng thái sang màu badge ---
   const getStatusColor = useCallback((status?: string) => {
@@ -319,7 +322,7 @@ export default function InvoiceCardComponent({ invoice, onDelete }: InvoiceCardP
                     <DropdownMenuSeparator />
                     
                     {/* Invoice Cancellation */}
-                    {(invoice.trangThai !== "DA_XOA" && invoice.trangThai !== "daXoa") && (
+                    {canVoid && (invoice.trangThai !== "DA_XOA" && invoice.trangThai !== "daXoa") && (
                       <InvoiceCancellationDialog invoice={invoice} onSuccess={onDelete}>
                         <DropdownMenuItem 
                           onSelect={(e) => e.preventDefault()}
@@ -331,6 +334,7 @@ export default function InvoiceCardComponent({ invoice, onDelete }: InvoiceCardP
                       </InvoiceCancellationDialog>
                     )}
                     
+                    {canVoid && (
                     <DropdownMenuItem 
                       onClick={handleDelete}
                       className="rounded-lg hover:bg-red-50 text-red-700 font-medium"
@@ -341,6 +345,7 @@ export default function InvoiceCardComponent({ invoice, onDelete }: InvoiceCardP
                         ? (language === "vi" ? "Đang xóa..." : "Deleting...")
                         : (language === "vi" ? "Xóa vĩnh viễn" : "Delete Permanently")}
                     </DropdownMenuItem>
+                    )}
                   </DropdownMenuContent>
                 </DropdownMenu>
               </div>

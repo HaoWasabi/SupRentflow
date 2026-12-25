@@ -48,7 +48,7 @@ pub fn start(state: AppState) {
     spawn_daily("update-expired-contracts", 0, 30, move || {
         let s = s.clone();
         async move {
-            if let Err(e) = hop_dong_phong::update_expired_contracts(&s.db).await {
+            if let Err(e) = hop_dong_phong::update_expired_contracts(&s.db, None).await {
                 tracing::error!("Lỗi cập nhật hợp đồng hết hạn: {e}");
             }
         }
@@ -58,7 +58,7 @@ pub fn start(state: AppState) {
     spawn_daily("sync-room-status", 1, 0, move || {
         let s = s.clone();
         async move {
-            if let Err(e) = hop_dong_phong::sync_room_status_with_contracts(&s.db).await {
+            if let Err(e) = hop_dong_phong::sync_room_status_with_contracts(&s.db, None).await {
                 tracing::error!("Lỗi đồng bộ trạng thái phòng: {e}");
             }
         }

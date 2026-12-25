@@ -1,3 +1,32 @@
+# V4: workspace và phân quyền động (RBAC)
+
+Chi tiết thiết kế, ma trận quyền và API: [`docs/rbac.md`](../docs/rbac.md).
+
+## Thay đổi schema
+
+Chỉ thêm 8 bảng mới, không sửa bảng cũ: `khong_gian_lam_viec`, `thanh_vien_khong_gian`, `vai_tro`, `quyen`,
+`vai_tro_quyen`, `thanh_vien_vai_tro`, `loi_moi_khong_gian`, `nhat_ky_kiem_toan`. Các cột `ma_quan_ly` /
+`ma_nguoi_quan_ly` giữ nguyên; mỗi tài khoản hiện có thành một workspace với `ma_chu_so_huu_cu` = mã tài khoản đó.
+
+## Nâng cấp CSDL đang có dữ liệu (V3 → V4)
+
+```powershell
+mysqldump -u root -p so_tro_online > backup_before_v4.sql
+mysql -u root -p so_tro_online < migrations/v4_workspace_rbac.sql
+```
+
+- Script chạy lại được: lần hai không thêm dòng nào và không ghi đè quyền mà chủ workspace đã sửa.
+- Backfill cho mỗi tài khoản: 1 workspace, vai trò Chủ sở hữu + 4 vai trò mẫu, 1 thành viên Chủ sở hữu.
+  Tài khoản `daXoa` vẫn có workspace (để dữ liệu cũ còn ánh xạ) nhưng thành viên ở trạng thái `biKhoa`.
+- Backend mới từ chối khởi động nếu chưa chạy V4.
+
+Dựng CSDL mới: chạy `database.sql` rồi `v4_workspace_rbac.sql`. `database.sql` nay xóa cả 8 bảng V4 trước khi
+xóa `tai_khoan` (vì có khóa ngoại).
+
+Sau khi chạy V4 trên dữ liệu demo: 3 workspace, 3 thành viên, 15 vai trò, 168 dòng `vai_tro_quyen`, 40 quyền.
+
+---
+
 # V3: thông tin chi tiết phòng, tiện nghi, hình ảnh
 
 ## Thay đổi schema

@@ -16,3 +16,4 @@ pub mod su_dung_dich_vu; // QuanLyHopDongDichVu
 pub mod tai_khoan; // QuanLyTaiKhoan
 pub mod tien_nghi; // Danh mục tiện nghi phòng
 pub mod voice; // ChamSocKhachHang
+pub mod workspace; // Quản trị workspace: thành viên, vai trò, lời mời, kiểm toán

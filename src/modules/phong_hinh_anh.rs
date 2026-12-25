@@ -69,7 +69,7 @@ pub async fn list_images(
     user: AuthUser,
     Path(room_id): Path<i32>,
 ) -> AppResult<Json<Value>> {
-    own_room(&s.db, user.id, room_id).await?;
+    own_room(&s.db, user.legacy_owner_id, room_id).await?;
     Ok(v2("success", room_images(&s.db, room_id).await?))
 }
 
@@ -141,7 +141,7 @@ pub async fn upload_images(
     Path(room_id): Path<i32>,
     mut multipart: Multipart,
 ) -> AppResult<(StatusCode, Json<Value>)> {
-    own_room(&s.db, user.id, room_id).await?;
+    own_room(&s.db, user.legacy_owner_id, room_id).await?;
     let cfg = cloudinary_config(&s)?;
     let files = read_files(&mut multipart).await?;
     if files.is_empty() {
@@ -229,7 +229,7 @@ pub async fn delete_image(
     user: AuthUser,
     Path((room_id, image_id)): Path<(i32, i32)>,
 ) -> AppResult<Json<Value>> {
-    own_room(&s.db, user.id, room_id).await?;
+    own_room(&s.db, user.legacy_owner_id, room_id).await?;
     let mut tx = s.db.begin().await?;
     let row: Option<(String, bool)> = sqlx::query_as(
         "SELECT public_id, la_anh_dai_dien FROM phong_hinh_anh \
@@ -273,7 +273,7 @@ pub async fn set_cover(
     user: AuthUser,
     Path((room_id, image_id)): Path<(i32, i32)>,
 ) -> AppResult<Json<Value>> {
-    own_room(&s.db, user.id, room_id).await?;
+    own_room(&s.db, user.legacy_owner_id, room_id).await?;
     let mut tx = s.db.begin().await?;
     let exists: Option<i32> = sqlx::query_scalar(
         "SELECT ma_hinh_anh FROM phong_hinh_anh WHERE ma_hinh_anh = ? AND ma_phong = ? FOR UPDATE",

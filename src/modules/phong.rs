@@ -12,7 +12,7 @@ use axum::{
 use chrono::{Datelike, Local, NaiveDate};
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
+use serde_json::{json, Value};
 use sqlx::{FromRow, MySql, MySqlPool, QueryBuilder, Transaction};
 
 use crate::{
@@ -25,6 +25,7 @@ use crate::{
         tai_khoan::find_active_by_id,
         tien_nghi::{self, TienNghiPhong},
     },
+    rbac::audit,
     response::{normalize_page, v2, v2_status, PagedResponse},
     services::excel,
     state::AppState,
@@ -615,7 +616,7 @@ async fn get_all(
     Query(_q): Query<ListQuery>,
 ) -> AppResult<Json<Value>> {
     let f = RoomFilter {
-        manager_id: Some(user.id),
+        manager_id: Some(user.legacy_owner_id),
         ..Default::default()
     };
     Ok(v2("success", list_rooms(&s.db, &f, None).await?))
@@ -628,7 +629,7 @@ async fn get_all_paged(
 ) -> AppResult<Json<Value>> {
     let (page, size) = q.page_size();
     let f = RoomFilter {
-        manager_id: Some(user.id),
+        manager_id: Some(user.legacy_owner_id),
         ..Default::default()
     };
     Ok(v2("success", paged_rooms(&s.db, &f, page, size).await?))
@@ -640,7 +641,7 @@ async fn get_active(
     Query(_q): Query<ListQuery>,
 ) -> AppResult<Json<Value>> {
     let f = RoomFilter {
-        manager_id: Some(user.id),
+        manager_id: Some(user.legacy_owner_id),
         exclude_deleted: true,
         ..Default::default()
     };
@@ -654,7 +655,7 @@ async fn get_active_paged(
 ) -> AppResult<Json<Value>> {
     let (page, size) = q.page_size();
     let f = RoomFilter {
-        manager_id: Some(user.id),
+        manager_id: Some(user.legacy_owner_id),
         exclude_deleted: true,
         ..Default::default()
     };
@@ -666,7 +667,7 @@ async fn get_by_id(
     user: AuthUser,
     Path(id): Path<i32>,
 ) -> AppResult<Json<Value>> {
-    own_room(&s.db, user.id, id).await?;
+    own_room(&s.db, user.legacy_owner_id, id).await?;
     let room = find_phong_full(&s.db, id)
         .await?
         .ok_or_else(|| AppError::internal(format!("không tìm thấy phòng với id: {id}")))?;
@@ -685,7 +686,7 @@ async fn get_active_by_id(
     user: AuthUser,
     Path(id): Path<i32>,
 ) -> AppResult<Json<Value>> {
-    own_room(&s.db, user.id, id).await?;
+    own_room(&s.db, user.legacy_owner_id, id).await?;
     let room = find_active_room(&s.db, id).await?;
     let mut rooms = [room];
     attach_extras(&s.db, &mut rooms).await?;
@@ -718,7 +719,7 @@ async fn create_room(
     JsonBody(req): JsonBody<RoomRequest>,
 ) -> AppResult<(StatusCode, Json<Value>)> {
     // Phòng luôn thuộc người đăng nhập (bỏ qua `maQuanLy` trong body)
-    let manager_id = user.id;
+    let manager_id = user.legacy_owner_id;
 
     let ten_phong = req.ten_phong.clone().unwrap_or_default();
     if room_name_exists(&s.db, &ten_phong, manager_id, None).await? {
@@ -771,10 +772,10 @@ async fn update_room(
     Path(id): Path<i32>,
     JsonBody(req): JsonBody<RoomRequest>,
 ) -> AppResult<Json<Value>> {
-    own_room(&s.db, user.id, id).await?;
+    own_room(&s.db, user.legacy_owner_id, id).await?;
     let current = find_active_room(&s.db, id).await?;
     // Không cho chuyển phòng sang chủ trọ khác qua body
-    let manager_id = user.id;
+    let manager_id = user.legacy_owner_id;
     let ten_phong = req.ten_phong.clone().unwrap_or_default();
     if room_name_exists(&s.db, &ten_phong, manager_id, Some(id)).await? {
         return Err(AppError::conflict(format!("phòng đã tồn tại: {ten_phong}")));
@@ -829,7 +830,7 @@ async fn update_room(
 
     sqlx::query(
         "UPDATE phong SET loai_phong = ?, ten_phong = ?, dia_chi = ?, chieu_dai = ?, chieu_rong = ?, \
-         vat_dung = ?, gia_thue_co_ban = ?, so_luong_khach_toi_da = ?, trang_thai = ?, ma_quan_ly = ? \
+         vat_dung = ?, gia_thue_co_ban = ?, so_luong_khach_toi_da = ?, trang_thai = ? \
          WHERE ma_phong = ? AND ma_quan_ly = ?",
     )
     .bind(&req.loai_phong)
@@ -841,7 +842,6 @@ async fn update_room(
     .bind(req.gia_thue_co_ban)
     .bind(req.so_luong_khach_toi_da.unwrap_or(4))
     .bind(status)
-    .bind(manager_id)
     .bind(id)
     .bind(manager_id)
     .execute(&mut *tx)
@@ -865,7 +865,7 @@ async fn delete_room(
     user: AuthUser,
     Path(id): Path<i32>,
 ) -> AppResult<Json<Value>> {
-    own_room(&s.db, user.id, id).await?;
+    own_room(&s.db, user.legacy_owner_id, id).await?;
     let mut tx = s.db.begin().await?;
     let status = sqlx::query_scalar::<_, String>(
         "SELECT COALESCE(trang_thai, '') FROM phong WHERE ma_phong = ? FOR UPDATE",
@@ -901,10 +901,11 @@ async fn delete_room(
 
     sqlx::query("UPDATE phong SET trang_thai = 'daXoa' WHERE ma_phong = ? AND ma_quan_ly = ?")
         .bind(id)
-        .bind(user.id)
+        .bind(user.legacy_owner_id)
         .execute(&mut *tx)
         .await?;
     tx.commit().await?;
+    audit::record_business(&s.db, &user, "room.archive", "room", id, json!({})).await;
     Ok(v2("success", Value::Null))
 }
 
@@ -940,7 +941,7 @@ async fn import_excel(
 
     let mut saved = 0;
     for row in rows.iter().skip(1) {
-        match import_row(&s.db, row, user.id).await {
+        match import_row(&s.db, row, user.legacy_owner_id).await {
             Ok(()) => saved += 1,
             Err(e) => tracing::warn!("Bỏ qua dòng Excel: {e}"),
         }
@@ -987,7 +988,7 @@ async fn import_row(db: &MySqlPool, row: &[excel::Cell], manager_id: i32) -> App
 
 async fn export_excel(State(s): State<AppState>, user: AuthUser) -> AppResult<Response> {
     let f = RoomFilter {
-        manager_id: Some(user.id),
+        manager_id: Some(user.legacy_owner_id),
         ..Default::default()
     };
     let rooms = list_rooms(&s.db, &f, None).await?;
@@ -1025,6 +1026,15 @@ async fn export_excel(State(s): State<AppState>, user: AuthUser) -> AppResult<Re
 
     let bytes = excel::write_sheet("Phòng", &headers, &rows)
         .map_err(|e| AppError::internal(format!("Lỗi xuất file Excel: {e}")))?;
+    audit::record_business(
+        &s.db,
+        &user,
+        "export.rooms",
+        "room",
+        "all",
+        json!({ "rows": rows.len() }),
+    )
+    .await;
 
     Ok((
         [
@@ -1052,7 +1062,7 @@ async fn search(
     Query(q): Query<ListQuery>,
 ) -> AppResult<Json<Value>> {
     let f = RoomFilter {
-        manager_id: Some(user.id),
+        manager_id: Some(user.legacy_owner_id),
         exclude_deleted: true,
         search: q.search_term(),
         ..Default::default()
@@ -1077,7 +1087,7 @@ async fn search_paged(
     let details = q.detail_filter();
 
     let f = RoomFilter {
-        manager_id: Some(user.id),
+        manager_id: Some(user.legacy_owner_id),
         // Lọc theo trạng thái mà không có từ khóa: không loại phòng đã xóa (giống Java).
         // Có lọc chi tiết thì luôn bỏ phòng đã xóa.
         exclude_deleted: !(status.is_some() && search.is_none() && details.is_empty()),
@@ -1118,7 +1128,7 @@ async fn room_tenants(
     user: AuthUser,
     Path(room_id): Path<i32>,
 ) -> Response {
-    if let Err(e) = own_room(&s.db, user.id, room_id).await {
+    if let Err(e) = own_room(&s.db, user.legacy_owner_id, room_id).await {
         return e.into_response();
     }
     let result = sqlx::query_as::<_, RoomTenantRow>(
@@ -1156,7 +1166,7 @@ async fn add_tenant_to_room(
     Path((room_id, tenant_id)): Path<(i32, i32)>,
     Query(_q): Query<ManagerQuery>,
 ) -> Response {
-    match do_add_tenant_to_room(&s, user.id, room_id, tenant_id).await {
+    match do_add_tenant_to_room(&s, user.legacy_owner_id, room_id, tenant_id).await {
         Ok(msg) => v2("success", msg).into_response(),
         Err(e) => room_error("Failed to add tenant to room", e),
     }
@@ -1282,8 +1292,19 @@ async fn remove_tenant_from_room(
     user: AuthUser,
     Path((room_id, tenant_id)): Path<(i32, i32)>,
 ) -> Response {
-    match do_remove_tenant_from_room(&s, user.id, room_id, tenant_id).await {
-        Ok(()) => v2("success", "Tenant removed from room successfully").into_response(),
+    match do_remove_tenant_from_room(&s, user.legacy_owner_id, room_id, tenant_id).await {
+        Ok(()) => {
+            audit::record_business(
+                &s.db,
+                &user,
+                "contract.terminate",
+                "room",
+                room_id,
+                json!({ "tenantId": tenant_id, "via": "room-tenant-removal" }),
+            )
+            .await;
+            v2("success", "Tenant removed from room successfully").into_response()
+        }
         Err(e) => room_error("Failed to remove tenant from room", e),
     }
 }
@@ -1297,6 +1318,7 @@ async fn do_remove_tenant_from_room(
     tenant_id: i32,
 ) -> AppResult<()> {
     own_room(&s.db, manager_id, room_id).await?;
+    own_tenant(&s.db, manager_id, tenant_id).await?;
     let today = Local::now().date_naive();
     let mut tx = s.db.begin().await?;
 

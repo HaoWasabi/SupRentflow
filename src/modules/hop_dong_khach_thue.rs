@@ -423,7 +423,7 @@ async fn get_contract_tenants(
     user: AuthUser,
     Path(contract_id): Path<i32>,
 ) -> Response {
-    if let Err(e) = own_contract(&s.db, user.id, contract_id).await {
+    if let Err(e) = own_contract(&s.db, user.legacy_owner_id, contract_id).await {
         return access_error(e);
     }
     match contract_tenants(&s.db, contract_id).await {
@@ -445,8 +445,8 @@ async fn add_tenant(
     Path((contract_id, tenant_id)): Path<(i32, i32)>,
 ) -> Response {
     let check = async {
-        own_contract(&s.db, user.id, contract_id).await?;
-        own_tenant(&s.db, user.id, tenant_id).await
+        own_contract(&s.db, user.legacy_owner_id, contract_id).await?;
+        own_tenant(&s.db, user.legacy_owner_id, tenant_id).await
     };
     if let Err(e) = check.await {
         return access_error(e);
@@ -462,7 +462,7 @@ async fn remove_tenant(
     user: AuthUser,
     Path((contract_id, tenant_id)): Path<(i32, i32)>,
 ) -> Response {
-    if let Err(e) = own_contract(&s.db, user.id, contract_id).await {
+    if let Err(e) = own_contract(&s.db, user.legacy_owner_id, contract_id).await {
         return access_error(e);
     }
     match remove_tenant_from_contract(&s.db, contract_id, tenant_id).await {
@@ -476,7 +476,7 @@ async fn set_main_tenant(
     user: AuthUser,
     Path((contract_id, tenant_id)): Path<(i32, i32)>,
 ) -> Response {
-    if let Err(e) = own_contract(&s.db, user.id, contract_id).await {
+    if let Err(e) = own_contract(&s.db, user.legacy_owner_id, contract_id).await {
         return access_error(e);
     }
     match update_main_tenant(&s.db, contract_id, tenant_id).await {
@@ -490,7 +490,7 @@ async fn check_tenant_contracts(
     user: AuthUser,
     Path(tenant_id): Path<i32>,
 ) -> Response {
-    if let Err(e) = own_tenant(&s.db, user.id, tenant_id).await {
+    if let Err(e) = own_tenant(&s.db, user.legacy_owner_id, tenant_id).await {
         return access_error(e);
     }
     match tenant_active_contracts(&s.db, tenant_id).await {
@@ -521,7 +521,7 @@ async fn check_tenant_contracts(
 }
 
 async fn get_available_tenants(State(s): State<AppState>, user: AuthUser) -> Response {
-    match available_tenants(&s.db, user.id).await {
+    match available_tenants(&s.db, user.legacy_owner_id).await {
         Ok(list) => v2("success", list).into_response(),
         Err(e) => error(
             StatusCode::INTERNAL_SERVER_ERROR,
@@ -536,7 +536,7 @@ async fn get_room_tenants(
     user: AuthUser,
     Path(room_id): Path<i32>,
 ) -> Response {
-    if let Err(e) = own_room(&s.db, user.id, room_id).await {
+    if let Err(e) = own_room(&s.db, user.legacy_owner_id, room_id).await {
         return access_error(e);
     }
     match hop_dong_phong::room_tenants(&s.db, room_id).await {
@@ -576,7 +576,7 @@ async fn get_all(
     Query(q): Query<PageQuery>,
 ) -> Response {
     let (page, size) = normalize_page(q.page.map(i64::from), q.size.map(i64::from), 10);
-    match all_with_details(&s.db, user.id, page, size).await {
+    match all_with_details(&s.db, user.legacy_owner_id, page, size).await {
         Ok(v) => v2("success", v).into_response(),
         Err(e) => error(
             StatusCode::BAD_REQUEST,

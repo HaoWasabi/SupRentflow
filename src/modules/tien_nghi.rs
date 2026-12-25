@@ -80,7 +80,7 @@ pub async fn list_amenities(State(s): State<AppState>, user: AuthUser) -> AppRes
          ORDER BY (tn.ma_quan_ly IS NULL) DESC, tn.thu_tu, tn.ten_tien_nghi"
     );
     let rows: Vec<TienNghi> = sqlx::query_as::<_, TienNghiRow>(&sql)
-        .bind(user.id)
+        .bind(user.legacy_owner_id)
         .fetch_all(&s.db)
         .await?
         .into_iter()
@@ -113,7 +113,7 @@ pub async fn create_amenity(
         "SELECT COUNT(*) FROM tien_nghi tn WHERE {VISIBLE} AND LOWER(tn.ten_tien_nghi) = LOWER(?)"
     );
     let duplicates: i64 = sqlx::query_scalar(&sql)
-        .bind(user.id)
+        .bind(user.legacy_owner_id)
         .bind(&name)
         .fetch_one(&s.db)
         .await?;
@@ -121,7 +121,7 @@ pub async fn create_amenity(
         return Err(AppError::conflict(format!("Tiện nghi đã tồn tại: {name}")));
     }
     let own_count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM tien_nghi WHERE ma_quan_ly = ?")
-        .bind(user.id)
+        .bind(user.legacy_owner_id)
         .fetch_one(&s.db)
         .await?;
     if own_count >= MAX_CUSTOM_PER_MANAGER {
@@ -134,7 +134,7 @@ pub async fn create_amenity(
         "INSERT INTO tien_nghi (ten_tien_nghi, ma_quan_ly, thu_tu) VALUES (?, ?, 1000)",
     )
     .bind(&name)
-    .bind(user.id)
+    .bind(user.legacy_owner_id)
     .execute(&s.db)
     .await?;
     let created = TienNghi {
@@ -158,7 +158,7 @@ pub async fn delete_amenity(
             .fetch_optional(&s.db)
             .await?;
     match owner {
-        Some(Some(owner)) if owner == user.id => {}
+        Some(Some(owner)) if owner == user.legacy_owner_id => {}
         Some(None) => {
             return Err(AppError::bad_request(
                 "Không thể xóa tiện nghi mặc định của hệ thống",
@@ -172,7 +172,7 @@ pub async fn delete_amenity(
     }
     sqlx::query("DELETE FROM tien_nghi WHERE ma_tien_nghi = ? AND ma_quan_ly = ?")
         .bind(id)
-        .bind(user.id)
+        .bind(user.legacy_owner_id)
         .execute(&s.db)
         .await?;
     Ok(v2("success", Value::Null))

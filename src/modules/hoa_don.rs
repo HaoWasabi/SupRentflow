@@ -5,7 +5,7 @@
 
 use axum::{
     extract::{Path, Query, State},
-    http::{header, HeaderMap, StatusCode},
+    http::{header, StatusCode},
     response::{IntoResponse, Response},
     routing::{get, post},
     Json, Router,
@@ -18,7 +18,7 @@ use sqlx::{FromRow, MySql, MySqlPool, QueryBuilder};
 
 use crate::{
     access::{own_contract, own_invoice},
-    auth::{current_user, AuthUser},
+    auth::AuthUser,
     error::{AppError, AppResult},
     extract::{opt_i32, JsonBody},
     modules::{
@@ -26,6 +26,7 @@ use crate::{
         hop_dong_phong::find_contract,
         su_dung_dich_vu::find_usage_for_month,
     },
+    rbac::audit,
     response::{v2, v2_status},
     services::{
         email::render_template,
@@ -598,24 +599,23 @@ async fn get_all(State(s): State<AppState>, user: AuthUser) -> AppResult<Json<Va
         query_invoices(
             &s.db,
             "WHERE hdp.ma_quan_ly = ? ORDER BY hd.ma_hoa_don",
-            &[user.id],
+            &[user.legacy_owner_id],
         )
         .await?,
     ))
 }
 
-async fn user_invoices(s: &AppState, headers: &HeaderMap) -> AppResult<Vec<HoaDon>> {
-    let user = current_user(s, headers).await?;
+async fn user_invoices(s: &AppState, user: &AuthUser) -> AppResult<Vec<HoaDon>> {
     query_invoices(
         &s.db,
         "WHERE hdp.ma_quan_ly = ? AND hd.trang_thai <> 'DA_XOA' ORDER BY hd.ma_hoa_don",
-        &[user.ma_tai_khoan],
+        &[user.legacy_owner_id],
     )
     .await
 }
 
-async fn get_active(State(s): State<AppState>, headers: HeaderMap) -> Response {
-    match user_invoices(&s, &headers).await {
+async fn get_active(State(s): State<AppState>, user: AuthUser) -> Response {
+    match user_invoices(&s, &user).await {
         Ok(list) => v2("success", list).into_response(),
         Err(e) => v2_status(StatusCode::BAD_REQUEST, "error", e.message()).into_response(),
     }
@@ -626,7 +626,7 @@ async fn get_by_id(
     user: AuthUser,
     Path(id): Path<i32>,
 ) -> AppResult<Json<Value>> {
-    own_invoice(&s.db, user.id, id).await?;
+    own_invoice(&s.db, user.legacy_owner_id, id).await?;
     let hd = find_invoice(&s.db, id)
         .await?
         .ok_or_else(|| AppError::not_found(format!("Không tìm thấy hóa đơn với id: {id}")))?;
@@ -638,7 +638,7 @@ async fn get_active_by_id(
     user: AuthUser,
     Path(id): Path<i32>,
 ) -> AppResult<Json<Value>> {
-    own_invoice(&s.db, user.id, id).await?;
+    own_invoice(&s.db, user.legacy_owner_id, id).await?;
     let hd = query_invoices(
         &s.db,
         "WHERE hd.ma_hoa_don = ? AND hd.trang_thai <> 'DA_XOA'",
@@ -656,7 +656,7 @@ async fn get_by_contract(
     user: AuthUser,
     Path(id): Path<i32>,
 ) -> AppResult<Json<Value>> {
-    own_contract(&s.db, user.id, id).await?;
+    own_contract(&s.db, user.legacy_owner_id, id).await?;
     let list = query_invoices(
         &s.db,
         "WHERE hd.ma_hop_dong_phong = ? ORDER BY hd.ma_hoa_don",
@@ -686,7 +686,7 @@ async fn get_by_date(
     let list = query_invoices(
         &s.db,
         "WHERE MONTH(hd.ngay_tao) = ? AND YEAR(hd.ngay_tao) = ? AND hdp.ma_quan_ly = ? ORDER BY hd.ma_hoa_don",
-        &[thang, nam, user.id],
+        &[thang, nam, user.legacy_owner_id],
     )
     .await?;
     Ok(v2("success", list))
@@ -714,7 +714,7 @@ async fn create(
             "maHopDongPhong, thang, nam là bắt buộc",
         ));
     };
-    own_contract(&s.db, user.id, contract_id).await?;
+    own_contract(&s.db, user.legacy_owner_id, contract_id).await?;
     let hd = create_invoice(&s, contract_id, thang, nam).await?;
     Ok(v2("success", hd))
 }
@@ -726,7 +726,7 @@ async fn remove(
     user: AuthUser,
     Path(id): Path<i32>,
 ) -> AppResult<Json<Value>> {
-    own_invoice(&s.db, user.id, id).await?;
+    own_invoice(&s.db, user.legacy_owner_id, id).await?;
     let mut tx = s.db.begin().await?;
     let status: Option<(Option<String>,)> =
         sqlx::query_as("SELECT trang_thai FROM hoa_don WHERE ma_hoa_don = ? FOR UPDATE")
@@ -757,6 +757,15 @@ async fn remove(
     .execute(&mut *tx)
     .await?;
     tx.commit().await?;
+    audit::record_business(
+        &s.db,
+        &user,
+        "invoice.void",
+        "invoice",
+        id,
+        serde_json::json!({}),
+    )
+    .await;
     Ok(v2("success", Value::Null))
 }
 
@@ -765,7 +774,7 @@ async fn print(
     user: AuthUser,
     Path(id): Path<i32>,
 ) -> AppResult<Response> {
-    own_invoice(&s.db, user.id, id).await?;
+    own_invoice(&s.db, user.legacy_owner_id, id).await?;
     let hd = find_invoice(&s.db, id)
         .await?
         .ok_or_else(|| AppError::not_found(format!("không tìm thấy hoá đơn với id: {id}")))?;

@@ -278,11 +278,15 @@ fn validate_update(req: &KhachThueRequest) -> AppResult<()> {
     Ok(())
 }
 
-async fn cccd_in_use(db: &MySqlPool, cccd: &str) -> AppResult<bool> {
+/// CCCD đã dùng bởi khách khác CỦA CÙNG chủ dữ liệu. Không kiểm tra toàn hệ thống: nếu không,
+/// phản hồi trùng sẽ làm lộ khách thuê của workspace khác.
+async fn cccd_in_use(db: &MySqlPool, owner_id: Option<i32>, cccd: &str) -> AppResult<bool> {
     let count: i64 = sqlx::query_scalar(
-        "SELECT COUNT(*) FROM khach_thue WHERE ma_can_cuoc = ? AND trang_thai <> 'daXoa'",
+        "SELECT COUNT(*) FROM khach_thue \
+         WHERE ma_can_cuoc = ? AND trang_thai <> 'daXoa' AND ma_nguoi_quan_ly <=> ?",
     )
     .bind(cccd)
+    .bind(owner_id)
     .fetch_one(db)
     .await?;
     Ok(count > 0)
@@ -339,7 +343,7 @@ async fn create_tenant(
     JsonBody(mut req): JsonBody<KhachThueRequest>,
 ) -> Response {
     // Khách thuê luôn thuộc người đăng nhập
-    req.ma_nguoi_quan_ly = Some(user.id);
+    req.ma_nguoi_quan_ly = Some(user.legacy_owner_id);
     match do_create(&s.db, req).await {
         Ok(dto) => api(201, "Tenant created successfully", dto).into_response(),
         Err(e) => error_reply(e, "Internal server error: ", false),
@@ -349,7 +353,7 @@ async fn create_tenant(
 async fn do_create(db: &MySqlPool, req: KhachThueRequest) -> AppResult<KhachThueDto> {
     validate_create(&req)?;
     let cccd = trimmed(&req.ma_can_cuoc).unwrap_or_default();
-    if cccd_in_use(db, &cccd).await? {
+    if cccd_in_use(db, req.ma_nguoi_quan_ly, &cccd).await? {
         return Err(duplicate(&cccd));
     }
     let ngay_sinh = match trimmed(&req.ngay_sinh) {
@@ -380,7 +384,7 @@ async fn do_create(db: &MySqlPool, req: KhachThueRequest) -> AppResult<KhachThue
 
 // GET /api/tenants/:id
 async fn get_tenant(State(s): State<AppState>, user: AuthUser, Path(id): Path<i32>) -> Response {
-    if own_tenant(&s.db, user.id, id).await.is_err() {
+    if own_tenant(&s.db, user.legacy_owner_id, id).await.is_err() {
         return error_reply(not_found(id), "", false);
     }
     match find_khach_thue(&s.db, id).await {
@@ -402,7 +406,7 @@ async fn list_tenants(
     Query(mut q): Query<ListQuery>,
 ) -> Response {
     // Chỉ liệt kê khách của người đăng nhập
-    q.manager_id = Some(user.id);
+    q.manager_id = Some(user.legacy_owner_id);
     let page = i64::from(q.page.unwrap_or(0).max(0));
     let search = trimmed(&q.search);
     let filter = if let Some(term) = search {
@@ -446,7 +450,7 @@ async fn list_deleted(
 ) -> Response {
     let page = i64::from(q.page.unwrap_or(0).max(0));
     let filter = TenantFilter {
-        manager_id: Some(user.id),
+        manager_id: Some(user.legacy_owner_id),
         status: StatusFilter::Deleted,
         search: None,
     };
@@ -478,7 +482,7 @@ async fn update_tenant(
     Path(id): Path<i32>,
     JsonBody(req): JsonBody<KhachThueRequest>,
 ) -> Response {
-    if own_tenant(&s.db, user.id, id).await.is_err() {
+    if own_tenant(&s.db, user.legacy_owner_id, id).await.is_err() {
         return error_reply(not_found(id), "", false);
     }
     match do_update(&s.db, id, req).await {
@@ -494,7 +498,9 @@ async fn do_update(db: &MySqlPool, id: i32, req: KhachThueRequest) -> AppResult<
     validate_update(&req)?;
 
     if let Some(cccd) = &req.ma_can_cuoc {
-        if Some(cccd) != existing.ma_can_cuoc.as_ref() && cccd_in_use(db, cccd).await? {
+        if Some(cccd) != existing.ma_can_cuoc.as_ref()
+            && cccd_in_use(db, existing.ma_nguoi_quan_ly, cccd).await?
+        {
             return Err(duplicate(cccd));
         }
     }
@@ -538,16 +544,27 @@ async fn do_update(db: &MySqlPool, id: i32, req: KhachThueRequest) -> AppResult<
 
 // DELETE /api/tenants/:id (xóa mềm)
 async fn delete_tenant(State(s): State<AppState>, user: AuthUser, Path(id): Path<i32>) -> Response {
-    let result = match own_tenant(&s.db, user.id, id).await {
+    let result = match own_tenant(&s.db, user.legacy_owner_id, id).await {
         Ok(()) => do_delete(&s.db, id).await,
         Err(_) => Err(not_found(id)),
     };
     match result {
-        Ok(()) => Json(json!({
-            "success": true,
-            "message": "Khách thuê đã được đánh dấu xóa thành công",
-        }))
-        .into_response(),
+        Ok(()) => {
+            crate::rbac::audit::record_business(
+                &s.db,
+                &user,
+                "tenant.archive",
+                "tenant",
+                id,
+                json!({}),
+            )
+            .await;
+            Json(json!({
+                "success": true,
+                "message": "Khách thuê đã được đánh dấu xóa thành công",
+            }))
+            .into_response()
+        }
         Err(AppError::Message(status, msg)) if status == StatusCode::NOT_FOUND => {
             (status, Json(json!({ "success": false, "message": msg }))).into_response()
         }
@@ -590,7 +607,7 @@ async fn restore_tenant(
     user: AuthUser,
     Path(id): Path<i32>,
 ) -> Response {
-    if own_tenant(&s.db, user.id, id).await.is_err() {
+    if own_tenant(&s.db, user.legacy_owner_id, id).await.is_err() {
         return error_reply(not_found(id), "", false);
     }
     match do_restore(&s.db, id).await {

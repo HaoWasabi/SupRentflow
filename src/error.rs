@@ -44,6 +44,10 @@ impl AppError {
         AppError::Message(StatusCode::UNAUTHORIZED, msg.into())
     }
 
+    pub fn forbidden(msg: impl Into<String>) -> Self {
+        AppError::Message(StatusCode::FORBIDDEN, msg.into())
+    }
+
     #[allow(dead_code)]
     pub fn json(status: StatusCode, body: Value) -> Self {
         AppError::Json(status, body)

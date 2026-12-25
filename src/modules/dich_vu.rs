@@ -226,7 +226,7 @@ async fn get_all(
 ) -> AppResult<(StatusCode, Json<Value>)> {
     let sql = format!("{SELECT} WHERE ma_quan_ly = ? ORDER BY ma_dich_vu");
     let services = sqlx::query_as::<_, DichVu>(&sql)
-        .bind(user.id)
+        .bind(user.legacy_owner_id)
         .fetch_all(&s.db)
         .await?;
     Ok(api(200, "success", services))
@@ -240,7 +240,7 @@ async fn get_by_id(
     let sql = format!("{SELECT} WHERE ma_dich_vu = ? AND ma_quan_ly = ?");
     let service = sqlx::query_as::<_, DichVu>(&sql)
         .bind(id)
-        .bind(user.id)
+        .bind(user.legacy_owner_id)
         .fetch_optional(&s.db)
         .await?
         .ok_or_else(|| AppError::not_found(format!("không tìm thấy dịch vụ với id: {id}")))?;
@@ -263,7 +263,7 @@ async fn create(
     .bind(don_gia)
     .bind(kieu_tinh)
     .bind(trang_thai)
-    .bind(user.id)
+    .bind(user.legacy_owner_id)
     .execute(&s.db)
     .await?;
     let id = result.last_insert_id() as i32;
@@ -282,7 +282,7 @@ async fn update(
         "SELECT COUNT(*) FROM dich_vu WHERE ma_dich_vu = ? AND ma_quan_ly = ?",
     )
     .bind(id)
-    .bind(user.id)
+    .bind(user.legacy_owner_id)
     .fetch_one(&s.db)
     .await?;
     if existing == 0 {
@@ -300,7 +300,7 @@ async fn update(
     .bind(kieu_tinh)
     .bind(trang_thai)
     .bind(id)
-    .bind(user.id)
+    .bind(user.legacy_owner_id)
     .execute(&s.db)
     .await?;
     get_by_id(State(s), user, Path(id)).await
@@ -332,7 +332,7 @@ async fn deactivate(
     user: AuthUser,
     Path(id): Path<i32>,
 ) -> AppResult<Json<Value>> {
-    set_status(&s.db, user.id, id, "daNgung").await?;
+    set_status(&s.db, user.legacy_owner_id, id, "daNgung").await?;
     Ok(crate::response::v2("success", Value::Null))
 }
 
@@ -349,7 +349,7 @@ async fn delete_service(
     .fetch_optional(&mut *tx)
     .await?
     .ok_or_else(|| AppError::not_found(format!("không tìm thấy dịch vụ với id: {id}")))?;
-    if owner_id != user.id {
+    if owner_id != user.legacy_owner_id {
         return Err(AppError::not_found(format!(
             "không tìm thấy dịch vụ với id: {id}"
         )));
@@ -373,10 +373,19 @@ async fn delete_service(
 
     sqlx::query("DELETE FROM dich_vu WHERE ma_dich_vu = ? AND ma_quan_ly = ?")
         .bind(id)
-        .bind(user.id)
+        .bind(user.legacy_owner_id)
         .execute(&mut *tx)
         .await?;
     tx.commit().await?;
+    crate::rbac::audit::record_business(
+        &s.db,
+        &user,
+        "service.delete_permanent",
+        "service",
+        id,
+        serde_json::json!({}),
+    )
+    .await;
     Ok(crate::response::v2("success", Value::Null))
 }
 
@@ -385,6 +394,6 @@ async fn activate(
     user: AuthUser,
     Path(id): Path<i32>,
 ) -> AppResult<Json<Value>> {
-    set_status(&s.db, user.id, id, "hoatDong").await?;
+    set_status(&s.db, user.legacy_owner_id, id, "hoatDong").await?;
     Ok(crate::response::v2("success", Value::Null))
 }

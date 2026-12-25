@@ -9,6 +9,9 @@ mod config;
 mod error;
 mod extract;
 mod modules;
+mod rbac;
+#[cfg(test)]
+mod rbac_tests;
 mod response;
 mod services;
 mod state;
@@ -68,8 +71,9 @@ fn cors_layer(cfg: &Config) -> CorsLayer {
         ])
 }
 
-fn build_router(state: AppState) -> Router {
-    // Các route `/api/**` cần JWT (giống SecurityConfig của bản Java)
+pub fn build_router(state: AppState) -> Router {
+    // Mọi route nghiệp vụ đi qua `require_auth`: JWT -> thành viên workspace -> bảng chính sách
+    // `rbac::policy::ROUTES` (mặc định từ chối). Route mới PHẢI được khai báo ở bảng đó.
     let protected = Router::new()
         .nest("/api/rooms", phong::router())
         .nest("/api/service", dich_vu::router())
@@ -81,16 +85,19 @@ fn build_router(state: AppState) -> Router {
         .nest("/api/receipt", phieu_thu::router())
         .nest("/api/room-pricing", room_pricing::router())
         .nest("/api/v1/voice", voice::router())
+        .nest("/api/chatbot", chatbot::router())
+        .nest("/api/auth", tai_khoan::protected_router())
+        .nest("/api/workspace", workspace::router())
         .merge(doc_dong_ho::router())
         .route_layer(middleware::from_fn_with_state(
             state.clone(),
             auth::require_auth,
         ));
 
-    // Route công khai: `/api/auth/**`, `/api/chatbot/**`, OAuth2
+    // Allowlist công khai (xem `rbac::policy::PUBLIC_ROUTES`): đăng nhập, đăng ký, khôi phục mật khẩu,
+    // nhận lời mời bằng token một lần, OAuth2 và kiểm tra sống.
     let public = Router::new()
-        .nest("/api/auth", tai_khoan::router())
-        .nest("/api/chatbot", chatbot::router())
+        .nest("/api/auth", tai_khoan::public_router())
         .merge(oauth::router())
         .route(
             "/",
@@ -131,6 +138,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .connect(&config.database_url)
         .await?;
     tracing::info!("Đã kết nối MySQL");
+
+    // Kiểm tra migration V4, đồng bộ danh mục quyền, tạo workspace cho tài khoản còn thiếu.
+    rbac::store::bootstrap(&db).await.map_err(|e| e.message())?;
 
     let http = reqwest::Client::builder()
         .timeout(Duration::from_secs(90))

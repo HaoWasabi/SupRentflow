@@ -3,9 +3,11 @@
 //! Tương đương `JwtService`, `JwtAuthenticationFilter`, `JwtAuthenticationEntryPoint`
 //! và `BCryptPasswordEncoder(12)` của bản Java.
 
+use std::{collections::BTreeSet, sync::Arc};
+
 use axum::{
     async_trait,
-    extract::{FromRequestParts, Request, State},
+    extract::{FromRequestParts, MatchedPath, Request, State},
     http::{header::AUTHORIZATION, request::Parts, HeaderMap, StatusCode},
     middleware::Next,
     response::{IntoResponse, Response},
@@ -19,6 +21,7 @@ use serde_json::json;
 use crate::{
     error::{AppError, AppResult},
     modules::tai_khoan::{find_active_by_email, TaiKhoan},
+    rbac::{guard::RoleKind, policy, store},
     state::AppState,
 };
 
@@ -111,11 +114,45 @@ pub async fn current_user(state: &AppState, headers: &HeaderMap) -> AppResult<Ta
 
 /// Người dùng đã xác thực, được middleware `require_auth` gắn vào request extensions.
 /// Dùng làm extractor trong handler: `user: AuthUser`.
+///
+/// Ba loại id KHÔNG được dùng thay nhau:
+/// - `actor_id`: tài khoản đang thao tác (nhật ký, "người tạo", chống tự nâng quyền).
+/// - `workspace_id`: workspace của actor (bảng RBAC, nhật ký kiểm toán).
+/// - `legacy_owner_id`: giá trị `ma_quan_ly` / `ma_nguoi_quan_ly` của dữ liệu nghiệp vụ cũ.
+///   Mọi truy vấn dữ liệu hiện có phải lọc bằng giá trị này, không dùng `actor_id`.
+///
+/// Cả ba suy ra từ CSDL theo tài khoản trong JWT, không bao giờ từ query/body/header do client gửi.
 #[derive(Clone, Debug)]
 pub struct AuthUser {
-    pub id: i32,
+    pub actor_id: i32,
     #[allow(dead_code)]
     pub email: String,
+    pub member_id: i32,
+    pub workspace_id: i32,
+    pub legacy_owner_id: i32,
+    #[allow(dead_code)]
+    pub role_id: i32,
+    pub role_name: String,
+    pub is_owner: bool,
+    pub permissions: Arc<BTreeSet<String>>,
+}
+
+impl AuthUser {
+    pub fn has(&self, permission: &str) -> bool {
+        self.permissions.contains(permission)
+    }
+
+    /// Kiểm tra thêm trong handler khi một thao tác cần quyền phụ ngoài quyền của route.
+    #[allow(dead_code)]
+    pub fn require(&self, permission: &str) -> AppResult<()> {
+        if self.has(permission) {
+            Ok(())
+        } else {
+            Err(AppError::forbidden(
+                "Bạn không có quyền thực hiện thao tác này",
+            ))
+        }
+    }
 }
 
 #[async_trait]
@@ -131,8 +168,12 @@ impl<S: Send + Sync> FromRequestParts<S> for AuthUser {
     }
 }
 
-/// Middleware cho các route `/api/**` cần đăng nhập.
-/// Tài khoản đã bị xóa (`daXoa`) bị từ chối dù token còn hạn.
+/// Middleware cho các route cần đăng nhập. Thứ tự kiểm tra (mỗi bước từ chối là dừng):
+/// 1. JWT hợp lệ và tài khoản còn hoạt động -> 401.
+/// 2. Là thành viên đang hoạt động của một workspace đang hoạt động, có vai trò -> 403.
+/// 3. Route có trong bảng chính sách (mặc định từ chối) và người dùng có đủ quyền -> 403.
+///
+/// Quyền được nạp từ CSDL ở mỗi request nên thu hồi quyền có hiệu lực ngay.
 pub async fn require_auth(State(state): State<AppState>, mut req: Request, next: Next) -> Response {
     let path = req.uri().path().to_string();
     let email = match bearer_token(req.headers())
@@ -142,17 +183,88 @@ pub async fn require_auth(State(state): State<AppState>, mut req: Request, next:
         None => return unauthorized(&path),
     };
 
-    match find_active_by_email(&state.db, &email).await {
-        Ok(Some(tk)) => {
-            req.extensions_mut().insert(AuthUser {
-                id: tk.ma_tai_khoan,
-                email,
-            });
-            next.run(req).await
+    let tk = match find_active_by_email(&state.db, &email).await {
+        Ok(Some(tk)) => tk,
+        Ok(None) => return unauthorized(&path),
+        Err(e) => return e.into_response(),
+    };
+
+    let ctx = match store::load_member_context(&state.db, tk.ma_tai_khoan).await {
+        Ok(Some(ctx)) => ctx,
+        Ok(None) => {
+            return forbidden(
+                &path,
+                "NO_WORKSPACE_ACCESS",
+                "Tài khoản không còn quyền truy cập workspace",
+            )
         }
-        Ok(None) => unauthorized(&path),
-        Err(e) => e.into_response(), // AppError
+        Err(e) => return e.into_response(),
+    };
+    let is_owner = ctx.role_kind == RoleKind::Owner;
+
+    let matched = req
+        .extensions()
+        .get::<MatchedPath>()
+        .map(|m| m.as_str().to_string());
+    let access = matched
+        .as_deref()
+        .and_then(|p| policy::lookup(req.method(), p));
+    let allowed = match access {
+        None => {
+            // Route chưa khai báo trong bảng chính sách: từ chối, kể cả chủ workspace.
+            tracing::error!(
+                "Route chưa khai báo quyền: {} {:?}",
+                req.method(),
+                matched.as_deref().unwrap_or(&path)
+            );
+            return forbidden(
+                &path,
+                "ROUTE_NOT_MAPPED",
+                "Route chưa được cấp quyền truy cập",
+            );
+        }
+        Some(policy::Access::Authenticated) => true,
+        Some(policy::Access::Owner) => is_owner,
+        Some(policy::Access::Permissions(required)) => {
+            required.iter().all(|p| ctx.permissions.contains(*p))
+        }
+    };
+    if !allowed {
+        return forbidden(
+            &path,
+            "FORBIDDEN",
+            "Bạn không có quyền thực hiện thao tác này",
+        );
     }
+
+    req.extensions_mut().insert(AuthUser {
+        actor_id: tk.ma_tai_khoan,
+        email,
+        member_id: ctx.member_id,
+        workspace_id: ctx.workspace_id,
+        legacy_owner_id: ctx.legacy_owner_id,
+        role_id: ctx.role_id,
+        role_name: ctx.role_name,
+        is_owner,
+        permissions: Arc::new(ctx.permissions),
+    });
+    next.run(req).await
+}
+
+fn forbidden(path: &str, code: &str, message: &str) -> Response {
+    (
+        StatusCode::FORBIDDEN,
+        Json(json!({
+            "success": false,
+            "status": 403,
+            "code": code,
+            "message": message,
+            "data": null,
+            "path": path,
+            "timestamp": Utc::now().timestamp_millis(),
+        })),
+    )
+        .into_response()
 }
 
 fn unauthorized(path: &str) -> Response {

@@ -1,4 +1,5 @@
 import { create } from "zustand";
+import { usePermissionStore } from "./permission-store";
 
 interface TaiKhoanState {
   taiKhoan: TaiKhoan | undefined;
@@ -64,6 +65,8 @@ export const useTaiKhoanStore = create<TaiKhoanState>()((set, get) => ({
     // Remove from sessionStorage and clear state
     get().removeUserFromStorages();
     set({ taiKhoan: undefined });
+    // Quyền của phiên cũ không được dùng lại cho tài khoản khác
+    usePermissionStore.getState().clear();
   },
   
   saveUserToSessionStorage: (user: TaiKhoan) => {

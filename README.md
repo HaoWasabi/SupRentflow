@@ -95,9 +95,14 @@ Bản production: `npm run build` rồi `npm start`.
 - Không dùng script dựng mới để nâng cấp CSDL production. Việc nâng cấp dữ liệu hiện có cần migration riêng, được kiểm thử và sao lưu trước.
 ## Phân quyền
 
-- Công khai: `/api/auth/**`, `/api/chatbot/**`, `/oauth2/**`, `/login/oauth2/**`.
-- Các route `/api/**` khác cần header `Authorization: Bearer <accessToken>`. Thiếu hoặc sai token trả về
+Phân quyền động theo workspace (RBAC): mỗi chủ trọ là một workspace, mời được nhân viên và gán vai trò.
+Chi tiết ở [`docs/rbac.md`](docs/rbac.md). Cần chạy `migrations/v4_workspace_rbac.sql` trước khi khởi động bản này.
+
+- Công khai (allowlist trong `src/rbac/policy.rs`): đăng nhập, đăng ký, làm mới token, khôi phục mật khẩu,
+  nhận lời mời, OAuth2 Google. Chatbot nay yêu cầu đăng nhập.
+- Các route khác cần header `Authorization: Bearer <accessToken>`. Thiếu hoặc sai token trả về
   HTTP 401 `{"success":false,"status":401,"message":"Unauthorized - JWT token required",...}`.
+- Đã đăng nhập nhưng thiếu quyền, bị khóa khỏi workspace, hoặc route chưa khai báo quyền: HTTP 403.
 
 ## Điểm cần lưu ý
 

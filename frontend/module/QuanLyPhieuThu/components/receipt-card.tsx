@@ -23,6 +23,7 @@ import {
 } from '@/components/ui/dialog'
 import { useLanguageStore } from '@/zustand/language-tranlator'
 import { useToast } from '@/hook/useToast'
+import { useCan } from '@/zustand/permission-store'
 
 import { printReceipt } from '@/module/QuanLyPhieuThu/api/receipt-api'
 import EditReceiptDialog from './edit-receipt-dialog'
@@ -96,6 +97,8 @@ export default function ReceiptCard({
     }
 
     const isCancelled = receipt.trangThai === "DA_XOA" || receipt.trangThai === "CANCELLED"
+    // Chỉ ẩn nút; backend vẫn kiểm tra quyền receipts.update.
+    const canUpdate = useCan("receipts.update")
 
     return (
         <>
@@ -209,7 +212,7 @@ export default function ReceiptCard({
                                 }
                             </Button>
 
-                            {!isCancelled && (
+                            {!isCancelled && canUpdate && (
                                 <>
                                     <Button
                                         size="sm"
