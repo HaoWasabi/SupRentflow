@@ -4,6 +4,7 @@ import { Card, CardContent, CardHeader } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useLanguageStore } from "@/zustand/language-tranlator";
+import { useCan } from "@/zustand/permission-store";
 import { useState, useEffect } from "react";
 import { Toast } from "@/components/toast";
 import { useToast } from "@/hook/useToast";
@@ -33,6 +34,8 @@ export default function UtilityUsageLayout() {
     const [selectedRoom, setSelectedRoom] = useState<string>("all");
     const [selectedStatus, setSelectedStatus] = useState<string>("all");
     const [selectedMonth, setSelectedMonth] = useState<string>("all");
+    const canCreate = useCan("usage.create");
+    const canReadRooms = useCan("rooms.read");
 
     useEffect(() => {
         fetchInitialData();
@@ -49,7 +52,10 @@ export default function UtilityUsageLayout() {
             // Use manager-specific endpoint for SAAS multi-tenant filtering
             const [utilityResult, roomsResult] = await Promise.all([
                 getUtilityUsageForCurrentManager(), // Only get data for current manager
-                currentManagerRoomApi.getAllRoomsActivePaged(0, 1000) // Get all active rooms
+                // Bộ lọc phòng cần rooms.read; bỏ qua để tránh lỗi 403 khi không có quyền.
+                canReadRooms
+                    ? currentManagerRoomApi.getAllRoomsActivePaged(0, 1000) // Get all active rooms
+                    : Promise.resolve(null)
             ]);
 
             // Handle utility usage data
@@ -61,7 +67,9 @@ export default function UtilityUsageLayout() {
             }
 
             // Handle rooms data
-            if (roomsResult.data && Array.isArray(roomsResult.data.content)) {
+            if (!roomsResult) {
+                setRooms([]);
+            } else if (roomsResult.data && Array.isArray(roomsResult.data.content)) {
                 setRooms(roomsResult.data.content);
             } else {
                 console.warn('Unexpected rooms response:', roomsResult);
@@ -151,7 +159,7 @@ export default function UtilityUsageLayout() {
                         >
                             {language === 'vi' ? 'Làm mới' : 'Refresh'}
                         </Button>
-                        <UtilityUsageFormDialog onSuccess={handleRefresh} />
+                        {canCreate && <UtilityUsageFormDialog onSuccess={handleRefresh} />}
                     </div>
                 </div>
             </div>
@@ -293,12 +301,14 @@ export default function UtilityUsageLayout() {
                                         : 'No records found matching the current filters.'
                                     }
                                 </p>
+                                {canCreate && (
                                 <UtilityUsageFormDialog onSuccess={handleRefresh}>
                                     <Button className="bg-gradient-to-r from-blue-500 to-indigo-600 hover:from-blue-600 hover:to-indigo-700">
                                         <Plus className="h-4 w-4 mr-2" />
                                         {language === 'vi' ? 'Thêm chỉ số đầu tiên' : 'Add first reading'}
                                     </Button>
                                 </UtilityUsageFormDialog>
+                                )}
                             </div>
                         </CardContent>
                     </Card>

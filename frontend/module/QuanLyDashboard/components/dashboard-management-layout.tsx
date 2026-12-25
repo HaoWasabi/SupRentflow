@@ -4,14 +4,16 @@ import Link from "next/link"
 import { useLanguageStore } from "@/zustand/language-tranlator"
 import {
     AlertTriangle, ArrowRight, CalendarClock, DollarSign, FileText, Home,
-    RotateCw, TrendingDown, TrendingUp, Users, Wallet,
+    RotateCw, ShieldOff, TrendingDown, TrendingUp, Users, Wallet,
 } from "lucide-react"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
 import { EmptyState } from "@/components/states"
 import { cn } from "@/lib/utils"
-import { useDashboardData, type DashboardStats } from "../hooks/use-dashboard-data"
+import { useMemo } from "react"
+import { usePermissionStore } from "@/zustand/permission-store"
+import { useDashboardData, type DashboardAccess, type DashboardStats } from "../hooks/use-dashboard-data"
 import { DonutChart, GroupedBarChart, formatVnd } from "./charts"
 
 const MONTH_VI = ["Th1", "Th2", "Th3", "Th4", "Th5", "Th6", "Th7", "Th8", "Th9", "Th10", "Th11", "Th12"]
@@ -79,16 +81,21 @@ function DashboardSkeleton() {
     )
 }
 
-function DashboardContent({ stats, language }: { stats: DashboardStats; language: string }) {
+function DashboardContent({ stats, language, access }: { stats: DashboardStats; language: string; access: DashboardAccess }) {
     const vi = language === "vi"
     const monthNames = vi ? MONTH_VI : MONTH_EN
     const categories = stats.months.map((m) => monthNames[m.month - 1])
+    // Chỉ hiện phần có quyền đọc dữ liệu tương ứng.
+    const revenueSeries = [
+        access.invoices && { key: "billed", label: vi ? "Phát hành (hóa đơn)" : "Billed (invoices)", fillClass: "fill-indigo-300", swatchClass: "bg-indigo-300", values: stats.months.map((m) => m.billed) },
+        access.receipts && { key: "collected", label: vi ? "Đã thu (phiếu thu)" : "Collected (receipts)", fillClass: "fill-emerald-500", swatchClass: "bg-emerald-500", values: stats.months.map((m) => m.collected) },
+    ].filter((s): s is { key: string; label: string; fillClass: string; swatchClass: string; values: number[] } => !!s)
 
     return (
         <>
             {/* Chỉ số chính */}
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-5">
-                <StatCard
+                {access.rooms && <StatCard
                     title={vi ? "Tỷ lệ lấp đầy" : "Occupancy"}
                     value={pct(stats.occupancyRate)}
                     hint={vi
@@ -97,16 +104,16 @@ function DashboardContent({ stats, language }: { stats: DashboardStats; language
                     icon={Home}
                     iconClass="bg-indigo-50 text-indigo-600"
                     href="/rooms"
-                />
-                <StatCard
+                />}
+                {access.tenants && <StatCard
                     title={vi ? "Khách đang thuê" : "Active tenants"}
                     value={stats.activeTenantCount === null ? "—" : String(stats.activeTenantCount)}
                     hint={vi ? "Khách ở trạng thái hoạt động" : "Tenants with active status"}
                     icon={Users}
                     iconClass="bg-sky-50 text-sky-600"
                     href="/tenants"
-                />
-                <StatCard
+                />}
+                {access.contracts && <StatCard
                     title={vi ? "Hợp đồng hiệu lực" : "Active contracts"}
                     value={String(stats.activeContracts)}
                     hint={stats.expiringContracts.length > 0
@@ -119,16 +126,16 @@ function DashboardContent({ stats, language }: { stats: DashboardStats; language
                     icon={FileText}
                     iconClass="bg-violet-50 text-violet-600"
                     href="/contracts"
-                />
-                <StatCard
+                />}
+                {access.receipts && <StatCard
                     title={vi ? "Đã thu tháng này" : "Collected this month"}
                     value={formatVnd(stats.thisMonth.collected)}
                     hint={<Trend change={stats.revenueChange} language={language} />}
                     icon={DollarSign}
                     iconClass="bg-emerald-50 text-emerald-600"
                     href="/receipt"
-                />
-                <StatCard
+                />}
+                {access.invoices && <StatCard
                     title={vi ? "Công nợ chưa thu" : "Outstanding debt"}
                     value={formatVnd(stats.totalDebt)}
                     hint={vi
@@ -137,43 +144,37 @@ function DashboardContent({ stats, language }: { stats: DashboardStats; language
                     icon={Wallet}
                     iconClass={stats.totalDebt > 0 ? "bg-red-50 text-red-600" : "bg-gray-100 text-gray-600"}
                     href="/invoices"
-                />
+                />}
             </div>
 
             {/* Doanh thu (cả hàng) + tình trạng phòng / hóa đơn (hàng dưới) */}
             <div className="grid grid-cols-1 gap-4">
-                <Card className="min-w-0">
+                {revenueSeries.length > 0 && <Card className="min-w-0">
                     <CardHeader className="pb-2">
                         <CardTitle className="text-base">
                             {vi ? "Doanh thu 6 tháng gần nhất" : "Revenue, last 6 months"}
                         </CardTitle>
-                        <p className="text-sm text-gray-600">
+                        {access.invoices && access.receipts && <p className="text-sm text-gray-600">
                             {stats.collectionRate === null
                                 ? (vi ? "Tháng này chưa phát hành hóa đơn." : "No invoices issued this month yet.")
                                 : (vi
                                     ? `Tỷ lệ thu tháng này: ${pct(stats.collectionRate)} số tiền đã phát hành`
                                     : `Collection rate this month: ${pct(stats.collectionRate)} of billed amount`)}
-                        </p>
+                        </p>}
                     </CardHeader>
                     <CardContent>
                         <GroupedBarChart
                             title={vi ? "Biểu đồ doanh thu theo tháng" : "Monthly revenue chart"}
                             categories={categories}
                             language={language}
-                            series={[
-                                { key: "billed", label: vi ? "Phát hành (hóa đơn)" : "Billed (invoices)", fillClass: "fill-indigo-300", swatchClass: "bg-indigo-300" },
-                                { key: "collected", label: vi ? "Đã thu (phiếu thu)" : "Collected (receipts)", fillClass: "fill-emerald-500", swatchClass: "bg-emerald-500" },
-                            ]}
-                            values={[
-                                stats.months.map((m) => m.billed),
-                                stats.months.map((m) => m.collected),
-                            ]}
+                            series={revenueSeries.map((s) => ({ key: s.key, label: s.label, fillClass: s.fillClass, swatchClass: s.swatchClass }))}
+                            values={revenueSeries.map((s) => s.values)}
                         />
                     </CardContent>
-                </Card>
+                </Card>}
 
                 <div className="grid min-w-0 grid-cols-1 gap-4 md:grid-cols-2">
-                    <Card>
+                    {access.rooms && <Card>
                         <CardHeader className="pb-2">
                             <CardTitle className="text-base">{vi ? "Tình trạng phòng" : "Room status"}</CardTitle>
                         </CardHeader>
@@ -190,8 +191,8 @@ function DashboardContent({ stats, language }: { stats: DashboardStats; language
                                 ]}
                             />
                         </CardContent>
-                    </Card>
-                    <Card>
+                    </Card>}
+                    {access.invoices && <Card>
                         <CardHeader className="pb-2">
                             <CardTitle className="text-base">{vi ? "Thanh toán hóa đơn" : "Invoice payments"}</CardTitle>
                         </CardHeader>
@@ -207,13 +208,13 @@ function DashboardContent({ stats, language }: { stats: DashboardStats; language
                                 ]}
                             />
                         </CardContent>
-                    </Card>
+                    </Card>}
                 </div>
             </div>
 
             {/* Việc cần xử lý */}
             <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-                <Card className="min-w-0">
+                {access.contracts && <Card className="min-w-0">
                     <CardHeader className="flex flex-row items-center justify-between gap-2 pb-2">
                         <CardTitle className="flex items-center gap-2 text-base">
                             <CalendarClock className="h-4 w-4 text-amber-600" aria-hidden="true" />
@@ -256,9 +257,9 @@ function DashboardContent({ stats, language }: { stats: DashboardStats; language
                             </ul>
                         )}
                     </CardContent>
-                </Card>
+                </Card>}
 
-                <Card className="min-w-0">
+                {access.invoices && <Card className="min-w-0">
                     <CardHeader className="flex flex-row items-center justify-between gap-2 pb-2">
                         <CardTitle className="flex items-center gap-2 text-base">
                             <AlertTriangle className="h-4 w-4 text-red-600" aria-hidden="true" />
@@ -296,16 +297,34 @@ function DashboardContent({ stats, language }: { stats: DashboardStats; language
                             </ul>
                         )}
                     </CardContent>
-                </Card>
+                </Card>}
             </div>
         </>
     )
 }
 
+function useDashboardAccess(): DashboardAccess | null {
+    const me = usePermissionStore((s) => s.me)
+    const loaded = usePermissionStore((s) => s.loaded)
+    return useMemo(() => {
+        if (!me) return loaded ? { rooms: false, contracts: false, invoices: false, receipts: false, tenants: false } : null
+        const has = (p: string) => me.role.isOwner || me.permissions.includes(p)
+        return {
+            rooms: has("rooms.read"),
+            contracts: has("contracts.read"),
+            invoices: has("invoices.read"),
+            receipts: has("receipts.read"),
+            tenants: has("tenants.read"),
+        }
+    }, [me, loaded])
+}
+
 export default function DashboardManagementLayout() {
     const { language } = useLanguageStore()
     const vi = language === "vi"
-    const { stats, loading, failedSources, reload } = useDashboardData()
+    const access = useDashboardAccess()
+    const { stats, loading, failedSources, reload } = useDashboardData(access)
+    const nothing = !!access && !Object.values(access).some(Boolean)
 
     return (
         <div className="pt-8 pb-8 px-4 lg:px-6 min-w-0 flex flex-col gap-5">
@@ -316,7 +335,7 @@ export default function DashboardManagementLayout() {
                         {vi ? "Tổng quan tình hình nhà trọ của bạn." : "An overview of your properties."}
                     </p>
                 </div>
-                <Button variant="outline" size="sm" onClick={() => void reload()} disabled={loading}>
+                <Button variant="outline" size="sm" onClick={() => void reload()} disabled={loading || nothing}>
                     <RotateCw className={cn("h-4 w-4", loading && "animate-spin")} aria-hidden="true" />
                     {vi ? "Làm mới" : "Refresh"}
                 </Button>
@@ -331,7 +350,16 @@ export default function DashboardManagementLayout() {
                 </div>
             )}
 
-            {loading && !stats ? <DashboardSkeleton /> : stats && <DashboardContent stats={stats} language={language} />}
+            {nothing ? (
+                <EmptyState
+                    className="py-16"
+                    icon={ShieldOff}
+                    title={vi ? "Vai trò của bạn chưa được cấp quyền xem số liệu" : "Your role cannot view any statistics"}
+                    description={vi ? "Dùng menu bên trái để vào các chức năng được phép." : "Use the menu to open the features you can access."}
+                />
+            ) : (!access || (loading && !stats)) ? <DashboardSkeleton /> : stats && access && (
+                <DashboardContent stats={stats} language={language} access={access} />
+            )}
         </div>
     )
 }

@@ -27,6 +27,7 @@ import { createContract, getAllActiveTenants } from "../api/api-quan-ly-hop-dong
 import { getAvailableRoomsForContract } from "@/module/QuanLyPhong/api/api-quan-ly-phong"
 import { useToast } from "@/hook/useToast"
 import { Toast } from "@/components/toast"
+import { useCan } from "@/zustand/permission-store"
 
 type LocalFormState = {
   selectedTenantIds: number[]
@@ -79,6 +80,9 @@ export function ContractFormAsDialog({ onSuccess }: ContractFormAsDialogProps) {
     const [durationMonths, setDurationMonths] = useState<number | "">("")
     const [isCreating, setIsCreating] = useState(false)
     const [serviceSelectionLoaded, setServiceSelectionLoaded] = useState(false)
+    // Danh mục dịch vụ (GET /api/service) cần services.read; không có quyền thì bỏ qua,
+    // backend tự gán dịch vụ mặc định khi không gửi dichVus.
+    const canReadServices = useCan("services.read")
 
     const [formData, setFormData] = useState<LocalFormState>({
       selectedTenantIds: [],
@@ -144,7 +148,7 @@ export function ContractFormAsDialog({ onSuccess }: ContractFormAsDialogProps) {
   const validateForm = (): boolean => {
     const newErrors: Record<string, string> = {};
 
-    if (!serviceSelectionLoaded)
+    if (canReadServices && !serviceSelectionLoaded)
       newErrors.services = language === "vi" ? "Đang tải danh mục dịch vụ, vui lòng thử lại." : "The service catalog is still loading; please try again.";
     if (formData.selectedTenantIds.length === 0)
       newErrors.tenants = language === "vi" ? "Vui lòng chọn ít nhất một khách thuê" : "Please select at least one tenant";
@@ -220,7 +224,7 @@ export function ContractFormAsDialog({ onSuccess }: ContractFormAsDialogProps) {
         ngayKetThuc: computedEnd,
         tienPhong: formData.tienPhong ? Number(formData.tienPhong) : 0,
         tienCoc: formData.tienCoc ? Number(formData.tienCoc) : 0,
-        dichVus: formData.dichVus,
+        ...(canReadServices ? { dichVus: formData.dichVus } : {}),
         trangThai: "hoatDong"
       };
 
@@ -617,6 +621,7 @@ export function ContractFormAsDialog({ onSuccess }: ContractFormAsDialogProps) {
                     {errors.tienCoc && <p className="text-sm text-red-500 mt-1">{errors.tienCoc}</p>}
                   </div>
 
+                  {canReadServices && (
                   <div className="space-y-3">
                     <Label className="text-sm font-semibold text-emerald-700">{language === "vi" ? "Dịch vụ bao gồm" : "Included Services"}</Label>
                     <div className="bg-emerald-50 p-4 rounded-md border border-emerald-200">
@@ -624,6 +629,7 @@ export function ContractFormAsDialog({ onSuccess }: ContractFormAsDialogProps) {
                       {errors.services && <p className="text-sm text-red-500">{errors.services}</p>}
                     </div>
                   </div>
+                  )}
                 </div>
               </div>
             </div>

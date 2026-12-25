@@ -16,13 +16,17 @@ use sqlx::{FromRow, MySql, MySqlPool, Transaction};
 
 use crate::{
     auth::{
-        bearer_token, current_user, generate_access_token, generate_refresh_token, hash_password,
-        validate_access_token, validate_refresh_token, verify_password,
+        bearer_token, current_user, generate_access_token_for, generate_refresh_token_for,
+        hash_password, resolve_account, validate_access_token, validate_refresh_token,
+        verify_password,
     },
     error::{AppError, AppResult},
     extract::{opt_date, opt_i32, JsonBody},
     modules::workspace,
-    rbac::store::{create_workspace_for_owner, default_workspace_name, load_member_context},
+    rbac::{
+        guard::RoleKind,
+        store::{create_workspace_for_owner, default_workspace_name, load_member_context},
+    },
     response::api,
     state::AppState,
     utils::{fmt_date, fmt_datetime},
@@ -91,14 +95,65 @@ pub async fn find_by_email(db: &MySqlPool, email: &str) -> AppResult<Option<TaiK
         .await?)
 }
 
-/// Tài khoản theo email, chỉ khi đang hoạt động (dùng cho xác thực).
-pub async fn find_active_by_email(db: &MySqlPool, email: &str) -> AppResult<Option<TaiKhoan>> {
+/// Mọi tài khoản đang hoạt động dùng email này (một email có thể có nhiều tài khoản).
+pub async fn find_all_active_by_email(db: &MySqlPool, email: &str) -> AppResult<Vec<TaiKhoan>> {
     let sql = format!(
-        "SELECT {TAI_KHOAN_COLS} FROM tai_khoan WHERE email = ? AND trang_thai = 'hoatDong' LIMIT 1"
+        "SELECT {TAI_KHOAN_COLS} FROM tai_khoan WHERE email = ? AND trang_thai = 'hoatDong' \
+         ORDER BY ma_tai_khoan"
     );
     Ok(sqlx::query_as::<_, TaiKhoan>(&sql)
         .bind(email)
-        .fetch_optional(db)
+        .fetch_all(db)
+        .await?)
+}
+
+/// Cột của `tai_khoan` với bí danh `tk.` (dùng trong truy vấn có JOIN).
+fn tk_cols() -> String {
+    TAI_KHOAN_COLS
+        .split(',')
+        .map(|c| format!("tk.{}", c.trim()))
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
+/// Tài khoản Chủ trọ (vai trò OWNER của một workspace) có email này, đang hoạt động.
+pub async fn find_owner_accounts(db: &MySqlPool, email: &str) -> AppResult<Vec<TaiKhoan>> {
+    let sql = format!(
+        "SELECT {} FROM tai_khoan tk \
+         JOIN thanh_vien_khong_gian m ON m.ma_tai_khoan = tk.ma_tai_khoan \
+         JOIN thanh_vien_vai_tro tv ON tv.ma_thanh_vien = m.ma_thanh_vien \
+         JOIN vai_tro r ON r.ma_vai_tro = tv.ma_vai_tro AND r.ma_khong_gian = m.ma_khong_gian \
+         WHERE tk.email = ? AND tk.trang_thai = 'hoatDong' AND r.loai = 'OWNER' \
+         ORDER BY tk.ma_tai_khoan",
+        tk_cols()
+    );
+    Ok(sqlx::query_as::<_, TaiKhoan>(&sql)
+        .bind(email)
+        .fetch_all(db)
+        .await?)
+}
+
+/// Tài khoản Nhân viên có email này trong workspace mà Chủ trọ hiện tại có email `owner_email`.
+pub async fn find_staff_accounts(
+    db: &MySqlPool,
+    email: &str,
+    owner_email: &str,
+) -> AppResult<Vec<TaiKhoan>> {
+    let sql = format!(
+        "SELECT {} FROM tai_khoan tk \
+         JOIN thanh_vien_khong_gian m ON m.ma_tai_khoan = tk.ma_tai_khoan \
+         JOIN khong_gian_lam_viec w ON w.ma_khong_gian = m.ma_khong_gian \
+         JOIN tai_khoan o ON o.ma_tai_khoan = w.ma_chu_so_huu \
+         JOIN thanh_vien_vai_tro tv ON tv.ma_thanh_vien = m.ma_thanh_vien \
+         JOIN vai_tro r ON r.ma_vai_tro = tv.ma_vai_tro AND r.ma_khong_gian = m.ma_khong_gian \
+         WHERE tk.email = ? AND o.email = ? AND tk.trang_thai = 'hoatDong' AND r.loai <> 'OWNER' \
+         ORDER BY tk.ma_tai_khoan",
+        tk_cols()
+    );
+    Ok(sqlx::query_as::<_, TaiKhoan>(&sql)
+        .bind(email)
+        .bind(owner_email)
+        .fetch_all(db)
         .await?)
 }
 
@@ -173,11 +228,26 @@ pub async fn insert_tai_khoan(db: &MySqlPool, tk: NewTaiKhoan<'_>) -> AppResult<
 // ============================================================================
 
 #[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct LoginRequest {
     #[serde(default)]
     email: Option<String>,
     #[serde(default)]
     password: Option<String>,
+    /// `"owner"` (Chủ trọ) hoặc `"staff"` (Nhân viên). Bỏ trống: chấp nhận mọi tài khoản của email
+    /// (tương thích client cũ).
+    #[serde(default)]
+    login_type: Option<String>,
+    /// Email Chủ trọ, bắt buộc khi `loginType = "staff"`.
+    #[serde(default)]
+    owner_email: Option<String>,
+}
+
+/// Cách đăng nhập người dùng chọn trên form.
+enum LoginType {
+    Owner,
+    Staff(String),
+    Any,
 }
 
 #[derive(Deserialize)]
@@ -259,15 +329,23 @@ pub struct LoginResponse {
     pub expires_in: i64,
     #[serde(rename = "taiKhoanDTO")]
     pub tai_khoan_dto: TaiKhoanDto,
+    /// `"owner"` hoặc `"staff"`, theo vai trò thực tế trong workspace (không theo lựa chọn trên form).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub login_type: Option<&'static str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub role_name: Option<String>,
 }
 
 pub fn build_login_response(state: &AppState, tk: &TaiKhoan) -> AppResult<LoginResponse> {
+    let secret = &state.config.jwt_secret;
     Ok(LoginResponse {
-        access_token: generate_access_token(&state.config.jwt_secret, &tk.email)?,
-        refresh_token: generate_refresh_token(&state.config.jwt_secret, &tk.email)?,
+        access_token: generate_access_token_for(secret, tk.ma_tai_khoan, &tk.email)?,
+        refresh_token: generate_refresh_token_for(secret, tk.ma_tai_khoan, &tk.email)?,
         token_type: "Bearer",
         expires_in: 3600,
         tai_khoan_dto: TaiKhoanDto::from(tk),
+        login_type: None,
+        role_name: None,
     })
 }
 
@@ -313,10 +391,20 @@ fn reply(status: u16, message: &str) -> Response {
 // POST /api/auth/login
 // ---------------------------------------------------------------------------
 async fn login(State(state): State<AppState>, JsonBody(req): JsonBody<LoginRequest>) -> Response {
-    let email = req.email.unwrap_or_default();
+    let email = req.email.unwrap_or_default().trim().to_string();
     tracing::info!("Login attempt for email: {email}");
 
-    match authenticate(&state, &email, req.password).await {
+    let login_type = match req.login_type.as_deref().map(str::trim) {
+        None | Some("") => LoginType::Any,
+        Some("owner") => LoginType::Owner,
+        Some("staff") => match empty_to_none(req.owner_email) {
+            Some(owner) => LoginType::Staff(owner),
+            None => return reply(400, "Vui lòng nhập email chủ trọ"),
+        },
+        Some(_) => return reply(400, "loginType phải là 'owner' hoặc 'staff'"),
+    };
+
+    match authenticate(&state, &email, req.password, login_type).await {
         Ok(resp) => api(200, "Login successful", resp).into_response(),
         Err(AppError::Message(StatusCode::FORBIDDEN, msg)) => {
             tracing::warn!("Login refused for email {email}: {msg}");
@@ -329,31 +417,56 @@ async fn login(State(state): State<AppState>, JsonBody(req): JsonBody<LoginReque
     }
 }
 
+/// Chọn tài khoản theo (email, loại đăng nhập, email chủ trọ) rồi kiểm tra mật khẩu.
+/// Mỗi tài khoản có mật khẩu riêng; tài khoản đầu tiên khớp mật khẩu được dùng.
 async fn authenticate(
     state: &AppState,
     email: &str,
     password: Option<String>,
+    login_type: LoginType,
 ) -> AppResult<LoginResponse> {
-    let tk = find_active_by_email(&state.db, email)
-        .await?
-        .ok_or_else(|| AppError::bad_request("Email not found or account disabled"))?;
-    let ok = match (tk.mat_khau.clone(), password) {
-        (Some(hash), Some(pw)) => verify_password(pw, hash).await,
-        _ => false,
+    let candidates = match &login_type {
+        LoginType::Owner => find_owner_accounts(&state.db, email).await?,
+        LoginType::Staff(owner_email) => find_staff_accounts(&state.db, email, owner_email).await?,
+        LoginType::Any => find_all_active_by_email(&state.db, email).await?,
     };
-    if !ok {
+    if candidates.is_empty() {
+        return Err(AppError::bad_request("Email not found or account disabled"));
+    }
+    let Some(password) = password else {
         return Err(AppError::bad_request("Invalid password"));
+    };
+    let mut matched = None;
+    for tk in candidates {
+        if let Some(hash) = tk.mat_khau.clone() {
+            if verify_password(password.clone(), hash).await {
+                matched = Some(tk);
+                break;
+            }
+        }
     }
+    let tk = matched.ok_or_else(|| AppError::bad_request("Invalid password"))?;
+
     // Thành viên bị khóa / workspace bị khóa không nhận được token (chỉ báo sau khi mật khẩu đúng).
-    if load_member_context(&state.db, tk.ma_tai_khoan)
+    let ctx = load_member_context(&state.db, tk.ma_tai_khoan)
         .await?
-        .is_none()
-    {
-        return Err(AppError::forbidden(
-            "Tài khoản không còn quyền truy cập workspace",
-        ));
+        .ok_or_else(|| AppError::forbidden("Tài khoản không còn quyền truy cập workspace"))?;
+    let is_owner = ctx.role_kind == RoleKind::Owner;
+    // Vai trò có thể đổi giữa lúc tìm và lúc nạp ngữ cảnh: kiểm tra lại cho đúng lựa chọn trên form.
+    match login_type {
+        LoginType::Owner if !is_owner => {
+            return Err(AppError::bad_request("Email not found or account disabled"))
+        }
+        LoginType::Staff(_) if is_owner => {
+            return Err(AppError::bad_request("Email not found or account disabled"))
+        }
+        _ => {}
     }
-    build_login_response(state, &tk)
+
+    let mut resp = build_login_response(state, &tk)?;
+    resp.login_type = Some(if is_owner { "owner" } else { "staff" });
+    resp.role_name = Some(ctx.role_name);
+    Ok(resp)
 }
 
 // ---------------------------------------------------------------------------
@@ -368,7 +481,7 @@ async fn register(
     };
     match do_register(&state, req).await {
         Ok(Some(dto)) => api(201, "Registration successful", dto).into_response(),
-        Ok(None) => reply(409, "Account with this email is already exist!"),
+        Ok(None) => reply(409, "Owner account with this email is already exist!"),
         Err(e) => {
             tracing::error!("Registration failed: {e}");
             match e {
@@ -389,7 +502,9 @@ async fn do_register(state: &AppState, req: SignUpRequest) -> AppResult<Option<T
         empty_to_none(req.mat_khau).ok_or_else(|| AppError::bad_request("password is required"))?;
     tracing::info!("Registration attempt for email: {email}");
 
-    if find_by_email(&state.db, &email).await?.is_some() {
+    // Một email có thể có nhiều tài khoản (nhân viên ở nhiều workspace), nhưng chỉ một tài khoản
+    // Chủ trọ: đăng nhập Chủ trọ chỉ dùng email + mật khẩu nên phải xác định duy nhất.
+    if !find_owner_accounts(&state.db, &email).await?.is_empty() {
         return Ok(None);
     }
 
@@ -428,19 +543,20 @@ async fn refresh(State(state): State<AppState>, headers: HeaderMap) -> Response 
     let token = raw.strip_prefix("Bearer ").unwrap_or(raw).trim();
 
     // Không cấp token mới cho tài khoản đã bị xóa
-    let email = match validate_refresh_token(&state.config.jwt_secret, token) {
-        Some(email) => match find_active_by_email(&state.db, &email).await {
+    let account = match validate_refresh_token(&state.config.jwt_secret, token) {
+        Some(sub) => match resolve_account(&state.db, &sub).await {
             // Thành viên bị khóa không làm mới được token.
             Ok(Some(tk)) => match load_member_context(&state.db, tk.ma_tai_khoan).await {
-                Ok(Some(_)) => Some(email),
+                Ok(Some(_)) => Some(tk),
                 _ => None,
             },
             _ => None,
         },
         None => None,
     };
-    let new_token =
-        email.and_then(|email| generate_access_token(&state.config.jwt_secret, &email).ok());
+    let new_token = account.and_then(|tk| {
+        generate_access_token_for(&state.config.jwt_secret, tk.ma_tai_khoan, &tk.email).ok()
+    });
 
     match new_token {
         Some(access_token) => Json(json!({
@@ -487,13 +603,13 @@ async fn user_info(State(state): State<AppState>, headers: HeaderMap) -> Respons
     if !raw.starts_with("Bearer ") {
         return reply(401, "Authorization header must start with 'Bearer '");
     }
-    let Some(email) =
+    let Some(sub) =
         bearer_token(&headers).and_then(|t| validate_access_token(&state.config.jwt_secret, &t))
     else {
         return reply(401, "Token is invalid or expired");
     };
 
-    match find_active_by_email(&state.db, &email).await {
+    match resolve_account(&state.db, &sub).await {
         Ok(Some(tk)) => api(
             200,
             "User information retrieved successfully",

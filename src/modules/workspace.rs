@@ -997,14 +997,18 @@ pub async fn accept_invitation(
         .ok_or_else(invalid_invitation)?;
     ensure_usable(&inv)?;
 
-    let taken: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM tai_khoan WHERE email = ?")
-        .bind(&inv.email)
-        .fetch_one(&mut *tx)
-        .await?;
+    // Một email được có nhiều tài khoản, nhưng chỉ một tài khoản trong cùng workspace
+    // (đăng nhập Nhân viên xác định tài khoản theo email + email chủ trọ).
+    let taken: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM thanh_vien_khong_gian m JOIN tai_khoan tk ON tk.ma_tai_khoan = m.ma_tai_khoan \
+         WHERE m.ma_khong_gian = ? AND tk.email = ?",
+    )
+    .bind(inv.ma_khong_gian)
+    .bind(&inv.email)
+    .fetch_one(&mut *tx)
+    .await?;
     if taken > 0 {
-        return Err(AppError::conflict(
-            "Email này đã có tài khoản nên không thể nhận lời mời. Hãy nhờ quản trị viên mời bằng email khác",
-        ));
+        return Err(AppError::conflict("Email này đã là thành viên workspace"));
     }
 
     let ho_ten = req

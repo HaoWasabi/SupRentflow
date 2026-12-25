@@ -15,6 +15,7 @@ import {
 } from "@/components/ui/dialog"
 import { useConfirm } from "@/components/confirm-dialog"
 import { useLanguageStore } from "@/zustand/language-tranlator"
+import { useCan } from "@/zustand/permission-store"
 import {
     ROOM_IMAGE_ACCEPT,
     ROOM_IMAGE_MAX_BYTES,
@@ -55,6 +56,8 @@ export default function RoomImagesDialog({
     const [busy, setBusy] = useState(false)
     const [uploadProgress, setUploadProgress] = useState<string | null>(null)
     const [selected, setSelected] = useState(0)
+    // Tải lên / xóa / đặt ảnh đại diện đều cần rooms.update; xem ảnh chỉ cần rooms.read.
+    const canUpdate = useCan("rooms.update")
 
     const reportError = useCallback(
         (err: unknown) => onError?.(err instanceof Error ? err.message : String(err)),
@@ -217,18 +220,20 @@ export default function RoomImagesDialog({
                                         </Button>
                                     </>
                                 )}
-                                <div className="absolute bottom-2 right-2 flex gap-2">
-                                    {!current.laAnhDaiDien && (
-                                        <Button type="button" size="sm" variant="secondary" disabled={busy} onClick={() => handleSetCover(current)}>
-                                            <Star className="h-4 w-4 mr-1" />
-                                            {vi ? "Đặt làm ảnh đại diện" : "Set as cover"}
+                                {canUpdate && (
+                                    <div className="absolute bottom-2 right-2 flex gap-2">
+                                        {!current.laAnhDaiDien && (
+                                            <Button type="button" size="sm" variant="secondary" disabled={busy} onClick={() => handleSetCover(current)}>
+                                                <Star className="h-4 w-4 mr-1" />
+                                                {vi ? "Đặt làm ảnh đại diện" : "Set as cover"}
+                                            </Button>
+                                        )}
+                                        <Button type="button" size="sm" variant="destructive" disabled={busy} onClick={() => handleDelete(current)}>
+                                            <Trash2 className="h-4 w-4 mr-1" />
+                                            {vi ? "Xóa" : "Delete"}
                                         </Button>
-                                    )}
-                                    <Button type="button" size="sm" variant="destructive" disabled={busy} onClick={() => handleDelete(current)}>
-                                        <Trash2 className="h-4 w-4 mr-1" />
-                                        {vi ? "Xóa" : "Delete"}
-                                    </Button>
-                                </div>
+                                    </div>
+                                )}
                             </div>
                         )}
                         <div className="grid grid-cols-4 sm:grid-cols-5 gap-2">
@@ -257,25 +262,29 @@ export default function RoomImagesDialog({
 
                 <DialogFooter className="items-center gap-2">
                     {uploadProgress && <span className="text-sm text-gray-500 mr-auto">{uploadProgress}</span>}
-                    <input
-                        ref={fileInputRef}
-                        type="file"
-                        accept={ROOM_IMAGE_ACCEPT}
-                        multiple
-                        className="hidden"
-                        onChange={(e) => void handleFiles(e.target.files)}
-                    />
+                    {canUpdate && (
+                        <input
+                            ref={fileInputRef}
+                            type="file"
+                            accept={ROOM_IMAGE_ACCEPT}
+                            multiple
+                            className="hidden"
+                            onChange={(e) => void handleFiles(e.target.files)}
+                        />
+                    )}
                     <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
                         {vi ? "Đóng" : "Close"}
                     </Button>
-                    <Button
-                        type="button"
-                        disabled={busy || loading || images.length >= ROOM_IMAGE_MAX_COUNT}
-                        onClick={() => fileInputRef.current?.click()}
-                    >
-                        {busy ? <Loader2 className="h-4 w-4 mr-2 animate-spin" /> : <ImagePlus className="h-4 w-4 mr-2" />}
-                        {vi ? "Thêm ảnh" : "Add images"}
-                    </Button>
+                    {canUpdate && (
+                        <Button
+                            type="button"
+                            disabled={busy || loading || images.length >= ROOM_IMAGE_MAX_COUNT}
+                            onClick={() => fileInputRef.current?.click()}
+                        >
+                            {busy ? <Loader2 className="h-4 w-4 mr-2 animate-spin" /> : <ImagePlus className="h-4 w-4 mr-2" />}
+                            {vi ? "Thêm ảnh" : "Add images"}
+                        </Button>
+                    )}
                 </DialogFooter>
                 <ConfirmDialog />
             </DialogContent>

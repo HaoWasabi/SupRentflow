@@ -152,18 +152,33 @@ export interface LoginResponse {
             trangThai: 'hoatDong' | 'biKhoa';
             token?: string;
         };
+        loginType?: LoginType;
+        roleName?: string;
     };
 }
 
-// Login with email and password
-export const login = async (email: string, password: string): Promise<LoginResponse> => {
+/** Chủ trọ (`owner`) hoặc Nhân viên (`staff`). */
+export type LoginType = 'owner' | 'staff';
+
+// Login with email and password.
+// Nhân viên phải gửi kèm email chủ trọ để chọn đúng tài khoản khi một email có nhiều tài khoản.
+export const login = async (
+    email: string,
+    password: string,
+    loginType: LoginType = 'owner',
+    ownerEmail?: string,
+): Promise<LoginResponse> => {
     try {
         const response = await fetch(`${API_BASE_URL}/api/auth/login`, {
             method: 'POST',
             headers: {
                 'Content-Type': 'application/json',
             },
-            body: JSON.stringify({ email, password }),
+            body: JSON.stringify(
+                loginType === 'staff'
+                    ? { email, password, loginType, ownerEmail }
+                    : { email, password, loginType }
+            ),
         });
 
         const data = await response.json();

@@ -16,6 +16,7 @@ import {
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { useLanguageStore } from "@/zustand/language-tranlator"
+import { useCan } from "@/zustand/permission-store"
 import { updateContract } from "../api/api-quan-ly-hop-dong"
 import ContractServiceSelector from "./contract-service-selector"
 import type { ContractServiceRequest } from "@/module/QuanLyDichVuPhong/types/dich-vu-types"
@@ -35,6 +36,9 @@ export function ContractFormEditing({ contract, children, onUpdate }: ContractFo
   const [isOpen, setIsOpen] = useState(false)
   const [hasChanges, setHasChanges] = useState(false)
   const [serviceSelectionLoaded, setServiceSelectionLoaded] = useState(false)
+  // Bộ chọn dịch vụ gọi GET /api/service (services.read) và GET /api/hop-dong-phong/:id/services
+  // (contracts.read + services.read).
+  const canEditServices = useCan("contracts.read", "services.read")
   const [validationErrors, setValidationErrors] = useState<Record<string, string>>({})
   const { toast, showSuccess, showError, removeToast } = useToast()
   
@@ -171,7 +175,8 @@ export function ContractFormEditing({ contract, children, onUpdate }: ContractFo
       ngayKetThuc: originalValuesRef.current.ngayKetThuc,
       tienPhong: formData.get("tienPhong") as string,
       tienCoc: formData.get("tienCoc") as string,
-      dichVus: services,
+      // Không gửi dichVus khi không có quyền xem dịch vụ: backend giữ nguyên dịch vụ hiện có.
+      ...(canEditServices ? { dichVus: services } : {}),
       trangThai: "hoatDong",
     }
 
@@ -405,6 +410,7 @@ export function ContractFormEditing({ contract, children, onUpdate }: ContractFo
             </div>
               
             {/* Services Section */}
+            {canEditServices && (
             <div className="bg-gradient-to-br from-slate-50 to-gray-50 rounded-xl p-6 border border-gray-100 shadow-sm">
               <div className="flex items-center gap-3 mb-4">
                 <div className="w-8 h-8 rounded-lg bg-gradient-to-br from-slate-500 to-gray-600 flex items-center justify-center">
@@ -421,6 +427,7 @@ export function ContractFormEditing({ contract, children, onUpdate }: ContractFo
                 />
               </div>
             </div>
+            )}
           </div>
         </form>
         
@@ -437,7 +444,7 @@ export function ContractFormEditing({ contract, children, onUpdate }: ContractFo
           <Button 
             type="submit" 
             form="contract-edit-form"
-            disabled={isUpdating || !hasChanges || !serviceSelectionLoaded}
+            disabled={isUpdating || !hasChanges || (canEditServices && !serviceSelectionLoaded)}
             className="min-w-32 bg-gradient-to-r from-blue-500 to-indigo-600 hover:from-blue-600 hover:to-indigo-700 shadow-lg hover:shadow-xl transition-all duration-300"
           >
             {isUpdating

@@ -9,6 +9,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { useLanguageStore } from "@/zustand/language-tranlator";
 import { useTaiKhoanStore } from "@/zustand/taikhoan-store";
+import { useCan } from "@/zustand/permission-store";
 import { Edit, Eye, Trash2, MapPin, Ruler, Package, User, DollarSign, Building, MoreHorizontal, Users, Sparkles, ImagePlus, Images } from "lucide-react";
 import { useState } from "react";
 import { Room } from "../types/room-types";
@@ -38,6 +39,9 @@ export default function RoomCardComponent({ room, onUpdate, onDelete }: RoomCard
     const [priceRecommendationOpen, setPriceRecommendationOpen] = useState(false);
     const [imagesOpen, setImagesOpen] = useState(false);
     const { toast, showSuccess, showError, removeToast } = useToast();
+    const canUpdateRoom = useCan("rooms.update");
+    const canArchiveRoom = useCan("rooms.archive");
+    const canAnalyzePrice = useCan("pricing.analyze");
 
     // Helper function to get manager information
     const getManagerInfo = () => {
@@ -212,8 +216,17 @@ export default function RoomCardComponent({ room, onUpdate, onDelete }: RoomCard
                             />
                         ) : (
                             <div className="flex aspect-video w-full flex-col items-center justify-center gap-1 text-sm text-gray-400 group-hover:text-indigo-500">
-                                <ImagePlus className="h-7 w-7" aria-hidden="true" />
-                                {language === 'vi' ? 'Thêm ảnh phòng' : 'Add room photos'}
+                                {canUpdateRoom ? (
+                                    <>
+                                        <ImagePlus className="h-7 w-7" aria-hidden="true" />
+                                        {language === 'vi' ? 'Thêm ảnh phòng' : 'Add room photos'}
+                                    </>
+                                ) : (
+                                    <>
+                                        <Images className="h-7 w-7" aria-hidden="true" />
+                                        {language === 'vi' ? 'Chưa có ảnh phòng' : 'No room photos'}
+                                    </>
+                                )}
                             </div>
                         )}
                         {room.imageCount > 0 && (
@@ -343,12 +356,14 @@ export default function RoomCardComponent({ room, onUpdate, onDelete }: RoomCard
                                         <DropdownMenuSeparator />
                                         
                                         {/* Edit Action */}
-                                        <RoomFormAsDialog room={room} onUpdate={onUpdate}>
-                                            <DropdownMenuItem onSelect={(e) => e.preventDefault()}>
-                                                <Edit className="h-4 w-4 mr-2" />
-                                                {language === 'vi' ? 'Chỉnh sửa' : 'Edit Room'}
-                                            </DropdownMenuItem>
-                                        </RoomFormAsDialog>
+                                        {canUpdateRoom && (
+                                            <RoomFormAsDialog room={room} onUpdate={onUpdate}>
+                                                <DropdownMenuItem onSelect={(e) => e.preventDefault()}>
+                                                    <Edit className="h-4 w-4 mr-2" />
+                                                    {language === 'vi' ? 'Chỉnh sửa' : 'Edit Room'}
+                                                </DropdownMenuItem>
+                                            </RoomFormAsDialog>
+                                        )}
 
                                         <DropdownMenuItem
                                             onSelect={(event) => {
@@ -360,26 +375,30 @@ export default function RoomCardComponent({ room, onUpdate, onDelete }: RoomCard
                                             {language === 'vi' ? 'Hình ảnh phòng' : 'Room images'}
                                         </DropdownMenuItem>
 
-                                        <DropdownMenuSeparator />
+                                        {(canAnalyzePrice || canArchiveRoom) && <DropdownMenuSeparator />}
 
-                                        <DropdownMenuItem
-                                            onSelect={(event) => {
-                                                event.preventDefault();
-                                                setPriceRecommendationOpen(true);
-                                            }}
-                                        >
-                                            <Sparkles className="mr-2 h-4 w-4 text-indigo-600" />
-                                            {language === 'vi' ? 'AI đề xuất giá' : 'Price recommendation'}
-                                        </DropdownMenuItem>
+                                        {canAnalyzePrice && (
+                                            <DropdownMenuItem
+                                                onSelect={(event) => {
+                                                    event.preventDefault();
+                                                    setPriceRecommendationOpen(true);
+                                                }}
+                                            >
+                                                <Sparkles className="mr-2 h-4 w-4 text-indigo-600" />
+                                                {language === 'vi' ? 'AI đề xuất giá' : 'Price recommendation'}
+                                            </DropdownMenuItem>
+                                        )}
 
                                         {/* Delete Action */}
-                                        <DropdownMenuItem 
-                                            onClick={() => setDeleteDialogOpen(true)}
-                                            className="text-red-600 focus:text-red-600 focus:bg-red-50"
-                                        >
-                                            <Trash2 className="h-4 w-4 mr-2" />
-                                            {language === 'vi' ? 'Xóa phòng' : 'Delete Room'}
-                                        </DropdownMenuItem>
+                                        {canArchiveRoom && (
+                                            <DropdownMenuItem 
+                                                onClick={() => setDeleteDialogOpen(true)}
+                                                className="text-red-600 focus:text-red-600 focus:bg-red-50"
+                                            >
+                                                <Trash2 className="h-4 w-4 mr-2" />
+                                                {language === 'vi' ? 'Xóa phòng' : 'Delete Room'}
+                                            </DropdownMenuItem>
+                                        )}
                                     </DropdownMenuContent>
                                 </DropdownMenu>
                             </div>
@@ -733,19 +752,21 @@ export default function RoomCardComponent({ room, onUpdate, onDelete }: RoomCard
                 onSuccess={showSuccess}
             />
 
-            <RoomPriceRecommendationDialog
-                room={room}
-                open={priceRecommendationOpen}
-                onOpenChange={setPriceRecommendationOpen}
-                onApplied={() => {
-                    onUpdate?.();
-                    showSuccess(
-                        language === 'vi'
-                            ? 'Đã cập nhật giá cơ bản cho hợp đồng mới.'
-                            : 'Base rent updated for new contracts.',
-                    );
-                }}
-            />
+            {canAnalyzePrice && (
+                <RoomPriceRecommendationDialog
+                    room={room}
+                    open={priceRecommendationOpen}
+                    onOpenChange={setPriceRecommendationOpen}
+                    onApplied={() => {
+                        onUpdate?.();
+                        showSuccess(
+                            language === 'vi'
+                                ? 'Đã cập nhật giá cơ bản cho hợp đồng mới.'
+                                : 'Base rent updated for new contracts.',
+                        );
+                    }}
+                />
+            )}
 
             {/* Toast Component */}
             {toast && (

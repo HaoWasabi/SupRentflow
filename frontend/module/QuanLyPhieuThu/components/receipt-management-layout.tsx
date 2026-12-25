@@ -26,6 +26,7 @@ import { Receipt } from '../types/Receipt'
 import { Toast } from '@/components/toast'
 import { LoadingGrid } from '@/components/states'
 import { useReceipts } from '../hooks/use-receipts'
+import { Can } from '@/components/can'
 
 export default function ReceiptManagementLayout() {
     const { language } = useLanguageStore()
@@ -91,13 +92,15 @@ export default function ReceiptManagementLayout() {
                         </p>
                     </div>
                     <div className="flex flex-wrap gap-3">
-                        <Button 
-                            onClick={() => setShowCreateDialog(true)}
-                            className="bg-gradient-to-r from-green-500 to-emerald-600 text-white hover:from-green-600 hover:to-emerald-700"
-                        >
-                            <Plus className="h-4 w-4 mr-2" />
-                            {language === "vi" ? "Tạo phiếu thu" : "Create Receipt"}
-                        </Button>
+                        <Can permission="receipts.create">
+                            <Button 
+                                onClick={() => setShowCreateDialog(true)}
+                                className="bg-gradient-to-r from-green-500 to-emerald-600 text-white hover:from-green-600 hover:to-emerald-700"
+                            >
+                                <Plus className="h-4 w-4 mr-2" />
+                                {language === "vi" ? "Tạo phiếu thu" : "Create Receipt"}
+                            </Button>
+                        </Can>
                         <Button 
                             onClick={loadReceipts}
                             variant="outline"
@@ -172,36 +175,40 @@ export default function ReceiptManagementLayout() {
                     </p>
                 </div>
                 <div className="flex flex-wrap gap-3">
-                    <Button 
-                        onClick={() => setShowRevenueDialog(true)}
-                        variant="outline"
-                        className="bg-blue-50 border-blue-200 text-blue-700 hover:bg-blue-100"
-                    >
-                        <TrendingUp className="h-4 w-4 mr-2" />
-                        {language === "vi" ? "Báo cáo doanh thu" : "Revenue Report"}
-                    </Button>
-                    <Button 
-                        onClick={() => setShowReconciliationDialog(true)}
-                        variant="outline"
-                        className="bg-purple-50 border-purple-200 text-purple-700 hover:bg-purple-100"
-                    >
-                        <FileText className="h-4 w-4 mr-2" />
-                        {language === "vi" ? "Đối soát" : "Reconciliation"}
-                    </Button>
-                    <Button 
-                        onClick={() => setShowAutoReceiptDialog(true)}
-                        className="bg-gradient-to-r from-orange-500 to-red-500 text-white hover:from-orange-600 hover:to-red-600"
-                    >
-                        <Clock className="h-4 w-4 mr-2" />
-                        {language === "vi" ? "Thu tự động" : "Auto Receipt"}
-                    </Button>
-                    <Button 
-                        onClick={() => setShowCreateDialog(true)}
-                        className="bg-gradient-to-r from-green-500 to-emerald-600 text-white hover:from-green-600 hover:to-emerald-700"
-                    >
-                        <Plus className="h-4 w-4 mr-2" />
-                        {language === "vi" ? "Tạo phiếu thu" : "Create Receipt"}
-                    </Button>
+                    <Can permission="reports.financial.read">
+                        <Button 
+                            onClick={() => setShowRevenueDialog(true)}
+                            variant="outline"
+                            className="bg-blue-50 border-blue-200 text-blue-700 hover:bg-blue-100"
+                        >
+                            <TrendingUp className="h-4 w-4 mr-2" />
+                            {language === "vi" ? "Báo cáo doanh thu" : "Revenue Report"}
+                        </Button>
+                        <Button 
+                            onClick={() => setShowReconciliationDialog(true)}
+                            variant="outline"
+                            className="bg-purple-50 border-purple-200 text-purple-700 hover:bg-purple-100"
+                        >
+                            <FileText className="h-4 w-4 mr-2" />
+                            {language === "vi" ? "Đối soát" : "Reconciliation"}
+                        </Button>
+                    </Can>
+                    <Can permission="receipts.create">
+                        <Button 
+                            onClick={() => setShowAutoReceiptDialog(true)}
+                            className="bg-gradient-to-r from-orange-500 to-red-500 text-white hover:from-orange-600 hover:to-red-600"
+                        >
+                            <Clock className="h-4 w-4 mr-2" />
+                            {language === "vi" ? "Thu tự động" : "Auto Receipt"}
+                        </Button>
+                        <Button 
+                            onClick={() => setShowCreateDialog(true)}
+                            className="bg-gradient-to-r from-green-500 to-emerald-600 text-white hover:from-green-600 hover:to-emerald-700"
+                        >
+                            <Plus className="h-4 w-4 mr-2" />
+                            {language === "vi" ? "Tạo phiếu thu" : "Create Receipt"}
+                        </Button>
+                    </Can>
                 </div>
             </div>
 

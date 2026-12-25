@@ -28,6 +28,7 @@ import { createReceipt, ReceiptRequest } from '@/module/QuanLyPhieuThu/api/recei
 import { getAllActiveInvoices } from '@/module/QuanLyHoaDon/api/api-quan-ly-hoa-don'
 import { Invoice } from '@/module/QuanLyHoaDon/types/invoice'
 import { fetchTenants } from '@/module/QuanLyKhachThue/api/api-tenant'
+import { useCan } from '@/zustand/permission-store'
 import { Tenant } from '@/module/QuanLyKhachThue/types/Tenant'
 
 interface CreateReceiptDialogProps {
@@ -60,13 +61,18 @@ export default function CreateReceiptDialog({
         trangThai: 'hoatDong'
     })
 
+    const canReadInvoices = useCan("invoices.read")
+    const canReadTenants = useCan("tenants.read")
+
     // Load invoices and tenants
     useEffect(() => {
+        // Chỉ gọi API khi có quyền đọc tương ứng (tránh 403 và toast lỗi).
         if (open) {
-            loadInvoices()
-            loadTenants()
+            if (canReadInvoices) loadInvoices()
+            if (canReadTenants) loadTenants()
         }
-    }, [open])
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [open, canReadInvoices, canReadTenants])
 
     const loadInvoices = async () => {
         try {

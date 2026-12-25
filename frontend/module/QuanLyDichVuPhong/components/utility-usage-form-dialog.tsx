@@ -21,6 +21,7 @@ import {
     SelectValue,
 } from "@/components/ui/select";
 import { useLanguageStore } from "@/zustand/language-tranlator";
+import { useCan } from "@/zustand/permission-store";
 import { useToast } from "@/hook/useToast";
 import { Plus, Edit, Calendar, Home, Search } from "lucide-react";
 import { 
@@ -62,6 +63,7 @@ export default function UtilityUsageFormDialog({
     children 
 }: UtilityUsageFormDialogProps) {
     const { language } = useLanguageStore();
+    const canReadRooms = useCan("rooms.read");
     const { showSuccess, showError } = useToast();
     const [open, setOpen] = useState(false);
     const [isSubmitting, setIsSubmitting] = useState(false);
@@ -120,10 +122,11 @@ export default function UtilityUsageFormDialog({
 
     // Load rooms when dialog opens
     useEffect(() => {
-        if (open && mode === 'create') {
+        // Danh sách phòng cần rooms.read; không có quyền thì không gọi để tránh lỗi 403.
+        if (open && mode === 'create' && canReadRooms) {
             void loadRooms();
         }
-    }, [open, mode, loadRooms]);
+    }, [open, mode, loadRooms, canReadRooms]);
 
     useEffect(() => {
         if (!open || !formData.maPhong) return;

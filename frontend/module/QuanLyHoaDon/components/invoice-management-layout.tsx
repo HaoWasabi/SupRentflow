@@ -10,6 +10,7 @@ import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import FilterComponent from "@/components/filter-component";
 import PaginationComponent from "@/components/pagination";
+import { Can } from "@/components/can";
 import { InvoiceFormAsDialog } from "./invoice-form-adding";
 import InvoiceCardComponent from "./invoice-card";
 import PeriodicInvoiceGeneration from "./periodic-invoice-generation";
@@ -165,7 +166,9 @@ export default function InvoiceManagementLayout() {
                     </p>
                 </div>
                 <div className="flex gap-2">
-                    <InvoiceFormAsDialog onSuccess={fetchInvoices} />
+                    <Can permission="invoices.create">
+                        <InvoiceFormAsDialog onSuccess={fetchInvoices} />
+                    </Can>
                 </div>
             </div>
 

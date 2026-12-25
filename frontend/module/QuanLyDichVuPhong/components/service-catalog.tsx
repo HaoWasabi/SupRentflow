@@ -9,6 +9,7 @@ import { Label } from "@/components/ui/label";
 import { useConfirm } from "@/components/confirm-dialog";
 import { useToast } from "@/hook/useToast";
 import { useLanguageStore } from "@/zustand/language-tranlator";
+import { useCan } from "@/zustand/permission-store";
 import { Trash2 } from "lucide-react";
 import { createDichVuApi, deleteDichVuApi, getDichVuApi, setDichVuStatusApi, updateDichVuApi } from "../api/api-quan-ly-dich-vu-phong";
 import type { DichVuRequest, DichVuResponse, ServiceBillingKind } from "../types/dich-vu-types";
@@ -37,6 +38,7 @@ export default function ServiceCatalog() {
     const [statusFilter, setStatusFilter] = useState<"all" | "hoatDong" | "daNgung">("all");
     const [deletingId, setDeletingId] = useState<number | null>(null);
     const vi = language === "vi";
+    const canManage = useCan("services.manage");
 
     const loadServices = useCallback(async () => {
         setLoading(true);
@@ -149,7 +151,7 @@ export default function ServiceCatalog() {
             <Card>
                 <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-4">
                     <CardTitle>{vi ? "Danh mục dịch vụ" : "Service catalog"}</CardTitle>
-                    <Button onClick={openCreate}>{vi ? "Thêm dịch vụ" : "Add service"}</Button>
+                    {canManage && <Button onClick={openCreate}>{vi ? "Thêm dịch vụ" : "Add service"}</Button>}
                 </CardHeader>
                 <CardContent className="space-y-4">
                     <div className="flex flex-col gap-3 sm:flex-row">
@@ -184,7 +186,7 @@ export default function ServiceCatalog() {
                                         <th className="p-3">{vi ? "Đơn vị" : "Unit"}</th>
                                         <th className="p-3 text-right">{vi ? "Đơn giá" : "Rate"}</th>
                                         <th className="p-3">{vi ? "Trạng thái" : "Status"}</th>
-                                        <th className="p-3 text-right">{vi ? "Thao tác" : "Actions"}</th>
+                                        {canManage && <th className="p-3 text-right">{vi ? "Thao tác" : "Actions"}</th>}
                                     </tr>
                                 </thead>
                                 <tbody>
@@ -195,7 +197,7 @@ export default function ServiceCatalog() {
                                             <td className="p-3">{service.donViTinh}</td>
                                             <td className="p-3 text-right">{Number(service.donGia).toLocaleString("vi-VN")} ₫</td>
                                             <td className="p-3">{service.trangThai === "hoatDong" ? (vi ? "Đang hoạt động" : "Active") : (vi ? "Đã ngừng" : "Inactive")}</td>
-                                            <td className="space-x-2 p-3 text-right">
+                                            {canManage && <td className="space-x-2 p-3 text-right">
                                                 <Button variant="outline" size="sm" onClick={() => openEdit(service)}>{vi ? "Sửa" : "Edit"}</Button>
                                                 <Button variant="outline" size="sm" onClick={() => void toggleStatus(service)}>
                                                     {service.trangThai === "hoatDong" ? (vi ? "Ngừng" : "Deactivate") : (vi ? "Kích hoạt" : "Activate")}
@@ -212,7 +214,7 @@ export default function ServiceCatalog() {
                                                         ? (vi ? "Đang xóa..." : "Deleting...")
                                                         : (vi ? "Xóa" : "Delete")}
                                                 </Button>
-                                            </td>
+                                            </td>}
                                         </tr>
                                     ))}
                                 </tbody>

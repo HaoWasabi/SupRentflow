@@ -17,10 +17,11 @@ use chrono::Utc;
 use jsonwebtoken::{decode, encode, Algorithm, DecodingKey, EncodingKey, Header, Validation};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
+use sqlx::MySqlPool;
 
 use crate::{
     error::{AppError, AppResult},
-    modules::tai_khoan::{find_active_by_email, TaiKhoan},
+    modules::tai_khoan::{find_active_by_id, find_all_active_by_email, TaiKhoan},
     rbac::{guard::RoleKind, policy, store},
     state::AppState,
 };
@@ -39,15 +40,33 @@ pub struct Claims {
     /// `None` = access token, `Some("refresh")` = refresh token.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub typ: Option<String>,
+    /// Mã tài khoản. Một email có thể có nhiều tài khoản (chủ trọ + nhân viên ở nhiều workspace)
+    /// nên token phải chỉ rõ tài khoản. Token cũ không có trường này.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub aid: Option<i32>,
 }
 
-fn sign(secret: &str, email: &str, ttl: i64, typ: Option<&str>) -> AppResult<String> {
+/// Chủ thể của token: email và (nếu có) mã tài khoản.
+#[derive(Debug, Clone)]
+pub struct TokenSubject {
+    pub email: String,
+    pub account_id: Option<i32>,
+}
+
+fn sign(
+    secret: &str,
+    account_id: Option<i32>,
+    email: &str,
+    ttl: i64,
+    typ: Option<&str>,
+) -> AppResult<String> {
     let now = Utc::now().timestamp();
     let claims = Claims {
         sub: email.to_string(),
         iat: now,
         exp: now + ttl,
         typ: typ.map(str::to_string),
+        aid: account_id,
     };
     encode(
         &Header::new(Algorithm::HS256),
@@ -69,27 +88,69 @@ fn verify(secret: &str, token: &str) -> Option<Claims> {
     .map(|d| d.claims)
 }
 
+/// Access token chỉ có email (không có mã tài khoản). Chỉ dùng trong test để giả lập token cũ.
+#[allow(dead_code)]
 pub fn generate_access_token(secret: &str, email: &str) -> AppResult<String> {
-    sign(secret, email, ACCESS_TOKEN_TTL_SECS, None)
+    sign(secret, None, email, ACCESS_TOKEN_TTL_SECS, None)
+}
+
+/// Refresh token chỉ có email. Chỉ dùng trong test.
+#[allow(dead_code)]
+pub fn generate_refresh_token(secret: &str, email: &str) -> AppResult<String> {
+    sign(secret, None, email, REFRESH_TOKEN_TTL_SECS, Some("refresh"))
+}
+
+/// Access token gắn với một tài khoản cụ thể.
+pub fn generate_access_token_for(secret: &str, account_id: i32, email: &str) -> AppResult<String> {
+    sign(secret, Some(account_id), email, ACCESS_TOKEN_TTL_SECS, None)
 }
 
 /// Bản Java tạo refresh token dạng `refresh_<email>_<millis>` (không ký, ai cũng giả mạo được).
 /// Bản Rust dùng JWT có ký với `typ = "refresh"`; frontend coi token là chuỗi mờ nên không ảnh hưởng.
-pub fn generate_refresh_token(secret: &str, email: &str) -> AppResult<String> {
-    sign(secret, email, REFRESH_TOKEN_TTL_SECS, Some("refresh"))
+pub fn generate_refresh_token_for(secret: &str, account_id: i32, email: &str) -> AppResult<String> {
+    sign(
+        secret,
+        Some(account_id),
+        email,
+        REFRESH_TOKEN_TTL_SECS,
+        Some("refresh"),
+    )
 }
 
-/// Trả về email nếu access token hợp lệ và chưa hết hạn.
-pub fn validate_access_token(secret: &str, token: &str) -> Option<String> {
+fn subject(c: Claims) -> TokenSubject {
+    TokenSubject {
+        email: c.sub,
+        account_id: c.aid,
+    }
+}
+
+/// Chủ thể nếu access token hợp lệ và chưa hết hạn.
+pub fn validate_access_token(secret: &str, token: &str) -> Option<TokenSubject> {
     verify(secret, token)
         .filter(|c| c.typ.is_none())
-        .map(|c| c.sub)
+        .map(subject)
 }
 
-pub fn validate_refresh_token(secret: &str, token: &str) -> Option<String> {
+pub fn validate_refresh_token(secret: &str, token: &str) -> Option<TokenSubject> {
     verify(secret, token)
         .filter(|c| c.typ.as_deref() == Some("refresh"))
-        .map(|c| c.sub)
+        .map(subject)
+}
+
+/// Tài khoản đang hoạt động ứng với token.
+/// - Token có mã tài khoản: tải theo mã và kiểm tra email khớp (đổi email làm token cũ mất hiệu lực).
+/// - Token cũ chỉ có email: chỉ chấp nhận khi email có đúng một tài khoản đang hoạt động,
+///   tránh chọn nhầm tài khoản khi email dùng chung.
+pub async fn resolve_account(db: &MySqlPool, sub: &TokenSubject) -> AppResult<Option<TaiKhoan>> {
+    match sub.account_id {
+        Some(id) => Ok(find_active_by_id(db, id)
+            .await?
+            .filter(|tk| tk.email == sub.email)),
+        None => {
+            let mut all = find_all_active_by_email(db, &sub.email).await?;
+            Ok(if all.len() == 1 { all.pop() } else { None })
+        }
+    }
 }
 
 /// Lấy chuỗi token sau tiền tố `Bearer `.
@@ -105,9 +166,9 @@ pub fn bearer_token(headers: &HeaderMap) -> Option<String> {
 /// kiểm tra JWT và tải tài khoản **đang hoạt động**. Lỗi trả về "Invalid token".
 pub async fn current_user(state: &AppState, headers: &HeaderMap) -> AppResult<TaiKhoan> {
     let token = bearer_token(headers).ok_or_else(|| AppError::bad_request("Invalid token"))?;
-    let email = validate_access_token(&state.config.jwt_secret, &token)
+    let sub = validate_access_token(&state.config.jwt_secret, &token)
         .ok_or_else(|| AppError::bad_request("Invalid token"))?;
-    find_active_by_email(&state.db, &email)
+    resolve_account(&state.db, &sub)
         .await?
         .ok_or_else(|| AppError::bad_request("Invalid token"))
 }
@@ -176,14 +237,14 @@ impl<S: Send + Sync> FromRequestParts<S> for AuthUser {
 /// Quyền được nạp từ CSDL ở mỗi request nên thu hồi quyền có hiệu lực ngay.
 pub async fn require_auth(State(state): State<AppState>, mut req: Request, next: Next) -> Response {
     let path = req.uri().path().to_string();
-    let email = match bearer_token(req.headers())
+    let sub = match bearer_token(req.headers())
         .and_then(|t| validate_access_token(&state.config.jwt_secret, &t))
     {
-        Some(email) => email,
+        Some(sub) => sub,
         None => return unauthorized(&path),
     };
 
-    let tk = match find_active_by_email(&state.db, &email).await {
+    let tk = match resolve_account(&state.db, &sub).await {
         Ok(Some(tk)) => tk,
         Ok(None) => return unauthorized(&path),
         Err(e) => return e.into_response(),
@@ -239,7 +300,7 @@ pub async fn require_auth(State(state): State<AppState>, mut req: Request, next:
 
     req.extensions_mut().insert(AuthUser {
         actor_id: tk.ma_tai_khoan,
-        email,
+        email: tk.email,
         member_id: ctx.member_id,
         workspace_id: ctx.workspace_id,
         legacy_owner_id: ctx.legacy_owner_id,

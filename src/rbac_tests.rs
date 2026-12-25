@@ -1009,4 +1009,106 @@ async fn db_workspace_rbac_end_to_end() {
         count(&pool, "SELECT COUNT(*) FROM khong_gian_lam_viec").await,
         4
     );
+
+    // ---------------- Một email, nhiều tài khoản (V5) ----------------
+    for _ in 0..2 {
+        sqlx::raw_sql(include_str!("../migrations/v5_multi_account_email.sql"))
+            .execute(&pool)
+            .await
+            .expect("chạy v5_multi_account_email.sql");
+    }
+    let (st, _) = send(
+        &app,
+        Method::POST,
+        "/api/auth/register",
+        None,
+        Some(json!({ "email": "moi@x.vn", "matKhau": "Khac@123456" })),
+    )
+    .await;
+    assert_eq!(st, StatusCode::CONFLICT, "mỗi email chỉ một tài khoản Chủ trọ");
+
+    // Chủ trọ B mời email đã có tài khoản Chủ trọ làm nhân viên.
+    let b_readonly = role_id(&pool, 2, "READ_ONLY").await;
+    let (st, v) = send(
+        &app,
+        Method::POST,
+        "/api/workspace/invitations",
+        Some(&b),
+        Some(json!({ "email": "moi@x.vn", "roleId": b_readonly })),
+    )
+    .await;
+    assert_eq!(st, StatusCode::CREATED, "{v}");
+    let url_b = v["data"]["inviteUrl"].as_str().unwrap().to_string();
+    let token_b = url_b.split("#token=").nth(1).unwrap().to_string();
+    let (st, v) = send(
+        &app,
+        Method::POST,
+        "/api/auth/accept-invitation",
+        None,
+        Some(json!({ "token": token_b, "matKhau": "NhanVien@123" })),
+    )
+    .await;
+    assert_eq!(st, StatusCode::CREATED, "email đã có tài khoản vẫn nhận lời mời: {v}");
+    assert_eq!(
+        count(&pool, "SELECT COUNT(*) FROM tai_khoan WHERE email = 'moi@x.vn'").await,
+        2
+    );
+
+    let login = |body: Value| send(&app, Method::POST, "/api/auth/login", None, Some(body));
+    let (st, v) = login(json!({
+        "email": "moi@x.vn", "password": "Moi@123456", "loginType": "owner"
+    }))
+    .await;
+    assert_eq!(st, StatusCode::OK, "{v}");
+    assert_eq!(v["data"]["loginType"], json!("owner"));
+    let owner_tok = v["data"]["accessToken"].as_str().unwrap().to_string();
+    let (_, me) = send(&app, Method::GET, "/api/workspace/me", Some(&owner_tok), None).await;
+    assert_eq!(me["data"]["role"]["isOwner"], json!(true));
+
+    let (st, v) = login(json!({
+        "email": "moi@x.vn", "password": "NhanVien@123", "loginType": "staff",
+        "ownerEmail": "chutro2.demo@sotro.vn"
+    }))
+    .await;
+    assert_eq!(st, StatusCode::OK, "{v}");
+    assert_eq!(v["data"]["loginType"], json!("staff"));
+    let staff_tok = v["data"]["accessToken"].as_str().unwrap().to_string();
+    let (_, me) = send(&app, Method::GET, "/api/workspace/me", Some(&staff_tok), None).await;
+    assert_eq!(me["data"]["role"]["isOwner"], json!(false));
+    let (st, v) = send(&app, Method::GET, "/api/rooms/all", Some(&staff_tok), None).await;
+    assert_eq!(st, StatusCode::OK);
+    assert!(all_rooms_owned_by(&v, 2), "nhân viên chỉ thấy dữ liệu của chủ trọ B");
+    let (st, _) = send(
+        &app,
+        Method::POST,
+        "/api/rooms",
+        Some(&staff_tok),
+        Some(json!({ "tenPhong": "X", "trangThai": "phongTrong" })),
+    )
+    .await;
+    assert_eq!(st, StatusCode::FORBIDDEN, "quyền bị giới hạn theo vai trò");
+
+    // Sai tổ hợp: mật khẩu nhân viên cho Chủ trọ, email chủ trọ sai, thiếu email chủ trọ.
+    for (body, expect) in [
+        (
+            json!({ "email": "moi@x.vn", "password": "NhanVien@123", "loginType": "owner" }),
+            StatusCode::UNAUTHORIZED,
+        ),
+        (
+            json!({ "email": "moi@x.vn", "password": "NhanVien@123", "loginType": "staff",
+                    "ownerEmail": "chutro.demo@sotro.vn" }),
+            StatusCode::UNAUTHORIZED,
+        ),
+        (
+            json!({ "email": "moi@x.vn", "password": "NhanVien@123", "loginType": "staff" }),
+            StatusCode::BAD_REQUEST,
+        ),
+    ] {
+        let (st, v) = login(body.clone()).await;
+        assert_eq!(st, expect, "{body}: {v}");
+    }
+
+    // Token cũ chỉ có email không xác định được tài khoản khi email dùng chung.
+    let (st, _) = send(&app, Method::GET, "/api/rooms/all", Some(&fresh), None).await;
+    assert_eq!(st, StatusCode::UNAUTHORIZED);
 }

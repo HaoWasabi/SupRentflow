@@ -22,6 +22,7 @@ import {
     getAvailableTenants
 } from "../api/api-quan-ly-hop-dong"
 import { getAuthHeaders } from "@/utils/auth-api"
+import { useCan } from "@/zustand/permission-store"
 
 import { Contract } from "../types/contract"
 
@@ -66,12 +67,17 @@ export default function ContractTenantManagement({
     const [isRemoving, setIsRemoving] = useState<number | null>(null)
     const [isAdding, setIsAdding] = useState<number | null>(null)
 
+    // Quyền theo src/rbac/policy.rs: thêm khách = contracts.update (+ tenants.read để lấy danh sách khách có sẵn),
+    // xóa khách khỏi hợp đồng = contracts.update + contracts.terminate.
+    const canAddTenant = useCan("contracts.update", "tenants.read")
+    const canRemoveTenant = useCan("contracts.update", "contracts.terminate")
+
     useEffect(() => {
         if (isOpen) {
             loadContractTenants()
-            loadAvailableTenants()
+            if (canAddTenant) loadAvailableTenants()
         }
-    }, [isOpen, contract.maHopDongPhong])
+    }, [isOpen, contract.maHopDongPhong, canAddTenant])
 
     const loadContractTenants = async () => {
         if (!contract.maHopDongPhong) return []
@@ -220,7 +226,7 @@ export default function ContractTenantManagement({
                 // Reload the tenant list and get the updated data
                 const updatedTenants = await loadContractTenants()
                 // Use the updated tenant list to filter available tenants  
-                await loadAvailableTenants(updatedTenants)
+                if (canAddTenant) await loadAvailableTenants(updatedTenants)
                 onUpdate?.() // Notify parent component
             } else {
                 showError(response.message || (language === "vi" ? "Xóa thất bại" : "Remove failed"))
@@ -418,7 +424,8 @@ export default function ContractTenantManagement({
                 </DialogHeader>
                 
                 <div className="flex-1 overflow-auto space-y-6">
-                    {/* Maximum Tenant Configuration */}
+                    {/* Maximum Tenant Configuration (chỉ dùng khi thêm khách) */}
+                    {canAddTenant && (
                     <div className="bg-gradient-to-br from-blue-50 to-indigo-50 rounded-xl p-6 border border-blue-100 shadow-sm">
                         <div className="flex items-center gap-3 mb-4">
                             <div className="w-8 h-8 rounded-lg bg-gradient-to-br from-blue-500 to-indigo-500 flex items-center justify-center">
@@ -476,6 +483,7 @@ export default function ContractTenantManagement({
                             )}
                         </div>
                     </div>
+                    )}
 
                     {/* Current Contract Tenants */}
                     <div className="bg-gradient-to-br from-emerald-50 to-green-50 rounded-xl p-6 border border-emerald-100 shadow-sm">
@@ -508,7 +516,9 @@ export default function ContractTenantManagement({
                                             <TableHead>{language === "vi" ? "Số điện thoại" : "Phone"}</TableHead>
                                             <TableHead>{language === "vi" ? "Email" : "Email"}</TableHead>
                                             <TableHead>{language === "vi" ? "Vai trò" : "Role"}</TableHead>
-                                            <TableHead className="text-center">{language === "vi" ? "Thao tác" : "Actions"}</TableHead>
+                                            {canRemoveTenant && (
+                                                <TableHead className="text-center">{language === "vi" ? "Thao tác" : "Actions"}</TableHead>
+                                            )}
                                         </TableRow>
                                     </TableHeader>
                                     <TableBody>
@@ -544,6 +554,7 @@ export default function ContractTenantManagement({
                                                             </Badge>
                                                         )}
                                                     </TableCell>
+                                                    {canRemoveTenant && (
                                                     <TableCell className="text-center">
                                                         <Button
                                                             variant="destructive"
@@ -565,6 +576,7 @@ export default function ContractTenantManagement({
                                                             )}
                                                         </Button>
                                                     </TableCell>
+                                                    )}
                                                 </TableRow>
                                             )
                                         })}
@@ -575,6 +587,7 @@ export default function ContractTenantManagement({
                     </div>
 
                     {/* Available Tenants */}
+                    {canAddTenant && (
                     <div className="bg-gradient-to-br from-purple-50 to-indigo-50 rounded-xl p-6 border border-purple-100 shadow-sm">
                         <div className="flex items-center gap-3 mb-4">
                             <div className="w-8 h-8 rounded-lg bg-gradient-to-br from-purple-500 to-indigo-500 flex items-center justify-center">
@@ -674,6 +687,7 @@ export default function ContractTenantManagement({
                             )}
                         </div>
                     </div>
+                    )}
                 </div>
                 
                 <DialogFooter className="border-t border-gray-100 pt-6 mt-6 backdrop-blur-sm">

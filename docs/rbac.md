@@ -18,6 +18,13 @@ Mã nguồn chính: `src/rbac/` (catalog, policy, guard, store, audit), `src/aut
   `maQuanLy`, `roleId`, `permissions` do client gửi khi xác định phạm vi.
 - Mỗi tài khoản thuộc tối đa một workspace (`UK_thanh_vien_tai_khoan`), nên không có tham số
   "chọn workspace" và không thể tự chuyển workspace.
+- Từ V5 (`migrations/v5_multi_account_email.sql`) một email có thể có nhiều tài khoản: tối đa một
+  tài khoản Chủ trọ (đăng ký / Google) và mỗi workspace tối đa một tài khoản Nhân viên (nhận lời mời).
+  JWT mang thêm `aid` (mã tài khoản); token cũ chỉ có email chỉ hợp lệ khi email có đúng một tài khoản.
+- `POST /api/auth/login` nhận `loginType`: `owner` (email + mật khẩu) hoặc `staff`
+  (email + mật khẩu + `ownerEmail` = email Chủ trọ hiện tại của workspace). Bỏ trống `loginType`:
+  thử mọi tài khoản của email (client cũ). Khôi phục mật khẩu qua email đặt lại mật khẩu cho mọi
+  tài khoản của email đó.
 - `legacy_owner_id` không đổi kể cả khi chuyển quyền sở hữu; chỉ `ma_chu_so_huu` đổi.
 
 ## 2. Luồng kiểm tra mỗi request

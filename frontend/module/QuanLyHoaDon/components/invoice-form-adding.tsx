@@ -26,6 +26,7 @@ import { getAllContracts } from "@/module/QuanLyHopDongPhong/api/api-quan-ly-hop
 import { fetchTenants } from "@/module/QuanLyKhachThue/api/api-tenant"
 import { useToast } from "@/hook/useToast"
 import { Toast } from "@/components/toast"
+import { useCan } from "@/zustand/permission-store"
 
 const months = [
   { label_vietnam_name: "Tháng 1", label_english_name: "January", value: "01" },
@@ -121,6 +122,7 @@ export function InvoiceFormAsDialog({ onSuccess }: { onSuccess?: () => void }) {
         noiDung: "",
     })
     const [errors, setErrors] = useState<Record<string, string>>({})
+    const canReadTenants = useCan("tenants.read")
 
     // Fetch contracts and tenants data when dialog opens
     useEffect(() => {
@@ -133,11 +135,16 @@ export function InvoiceFormAsDialog({ onSuccess }: { onSuccess?: () => void }) {
                 const contractsResponse = await getAllContracts();
                 
                 let tenantsResponse;
-                try {
-                    tenantsResponse = await fetchTenants();
-                } catch (tenantError) {
-                    console.warn('Tenant API not available, using contract data only:', tenantError);
+                // Không có quyền tenants.read thì chỉ dùng thông tin khách có sẵn trong hợp đồng.
+                if (!canReadTenants) {
                     tenantsResponse = { status: 'success', data: [] };
+                } else {
+                    try {
+                        tenantsResponse = await fetchTenants();
+                    } catch (tenantError) {
+                        console.warn('Tenant API not available, using contract data only:', tenantError);
+                        tenantsResponse = { status: 'success', data: [] };
+                    }
                 }
 
                 // Handle contract response structure: { message: 'success', data: [...] }
@@ -245,7 +252,7 @@ export function InvoiceFormAsDialog({ onSuccess }: { onSuccess?: () => void }) {
         };
 
         fetchData();
-    }, [open, language, showError]);
+    }, [open, language, showError, canReadTenants]);
 
     // Filter contracts based on search query
     const filteredContracts = useMemo(() => {

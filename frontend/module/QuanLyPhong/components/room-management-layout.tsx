@@ -2,6 +2,7 @@
 
 import { useLanguageStore } from "@/zustand/language-tranlator";
 import { useTaiKhoanStore } from "@/zustand/taikhoan-store";
+import { useCan } from "@/zustand/permission-store";
 import { Search } from "lucide-react";
 import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -40,6 +41,8 @@ export default function RoomManagementLayout() {
     const [statusFilter, setStatusFilter] = useState<string>("");
     const [priceAnalysisOpen, setPriceAnalysisOpen] = useState(false);
     const [detailFilters, setDetailFilters] = useState<RoomDetailFilters>({});
+    const canCreateRoom = useCan("rooms.create");
+    const canAnalyzePrice = useCan("pricing.analyze");
 
     const handleSearchChange = (e: React.ChangeEvent<HTMLInputElement>) => {
         setSearchTerm(e.target.value);
@@ -66,22 +69,26 @@ export default function RoomManagementLayout() {
                     </p>
                 </div>
                 <div className="flex flex-wrap gap-2">
-                    <Button
-                        type="button"
-                        variant="outline"
-                        onClick={() => setPriceAnalysisOpen(true)}
-                    >
-                        <Sparkles className="h-4 w-4 text-indigo-600" />
-                        {language === 'vi' ? 'AI phân tích nhiều phòng' : 'Analyze room prices'}
-                    </Button>
-                    <RoomFormAsDialog />
+                    {canAnalyzePrice && (
+                        <Button
+                            type="button"
+                            variant="outline"
+                            onClick={() => setPriceAnalysisOpen(true)}
+                        >
+                            <Sparkles className="h-4 w-4 text-indigo-600" />
+                            {language === 'vi' ? 'AI phân tích nhiều phòng' : 'Analyze room prices'}
+                        </Button>
+                    )}
+                    {canCreateRoom && <RoomFormAsDialog />}
                 </div>
             </div>
 
-            <BulkRoomPriceRecommendationDialog
-                open={priceAnalysisOpen}
-                onOpenChange={setPriceAnalysisOpen}
-            />
+            {canAnalyzePrice && (
+                <BulkRoomPriceRecommendationDialog
+                    open={priceAnalysisOpen}
+                    onOpenChange={setPriceAnalysisOpen}
+                />
+            )}
             
             <Card>
                 <CardContent className="p-4">

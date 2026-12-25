@@ -12,6 +12,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { useLanguageStore } from "@/zustand/language-tranlator";
 import { useConfirm } from "@/components/confirm-dialog"
+import { useCan } from "@/zustand/permission-store";
 import { UtilityUsageResponse } from "../types/utility-usage-types";
 import { 
     Calendar, 
@@ -42,6 +43,8 @@ export default function UtilityUsageCard({ utilityUsage, onUpdate, onDelete }: U
     const { confirm: askConfirm, ConfirmDialog } = useConfirm();
     const { showSuccess, showError } = useToast();
     const [isDeleting, setIsDeleting] = useState(false);
+    // Sửa (PUT) và xóa (DELETE) chỉ số đều cần usage.update.
+    const canUpdate = useCan("usage.update");
 
     // Calculate usage differences
     const electricityUsage = utilityUsage.chiSoDienMoi - utilityUsage.chiSoDienCu;
@@ -139,6 +142,7 @@ export default function UtilityUsageCard({ utilityUsage, onUpdate, onDelete }: U
                     </div>
                     <div className="flex items-center gap-3">
                         {getStatusBadge()}
+                        {canUpdate && (
                         <DropdownMenu>
                             <DropdownMenuTrigger asChild>
                                 <Button variant="outline" size="sm" className="rounded-lg border-2 border-gray-200 hover:border-gray-300">
@@ -172,6 +176,7 @@ export default function UtilityUsageCard({ utilityUsage, onUpdate, onDelete }: U
                                 </DropdownMenuItem>
                             </DropdownMenuContent>
                         </DropdownMenu>
+                        )}
                     </div>
                 </div>
             </CardHeader>

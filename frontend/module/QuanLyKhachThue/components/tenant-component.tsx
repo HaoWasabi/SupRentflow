@@ -14,6 +14,7 @@ import { useState, useEffect, useCallback } from "react"
 import { Tenant } from "../types/Tenant"
 import { useToast } from "@/hook/useToast"
 import { Toast } from "@/components/toast"
+import { useCan, useIsOwner } from "@/zustand/permission-store"
 
 interface TenantComponentProps {
     tenant: Tenant;
@@ -51,6 +52,12 @@ export default function TenantComponent({ tenant, onUpdate, onDelete }: TenantCo
     const [callStatusPollingInterval, setCallStatusPollingInterval] = useState<NodeJS.Timeout | null>(null);
     
     const { toast, showSuccess, showError, removeToast } = useToast();
+
+    // Quyền theo src/rbac/policy.rs: sửa = tenants.update, xóa/khôi phục = tenants.archive, gọi Twilio = chủ sở hữu.
+    const canUpdate = useCan('tenants.update');
+    const canArchive = useCan('tenants.archive');
+    const canCall = useIsOwner() && !!tenant.dienThoai && tenant.trangThai === 'hoatDong';
+    const hasActions = canUpdate || canArchive || canCall;
 
     // Helper function to get manager name
     const getManagerName = () => {
@@ -321,6 +328,7 @@ export default function TenantComponent({ tenant, onUpdate, onDelete }: TenantCo
                                 </Button>
 
                                 {/* Actions Dropdown */}
+                                {hasActions && (
                                 <DropdownMenu>
                                     <DropdownMenuTrigger asChild>
                                         <Button
@@ -333,14 +341,16 @@ export default function TenantComponent({ tenant, onUpdate, onDelete }: TenantCo
                                         </Button>
                                     </DropdownMenuTrigger>
                                     <DropdownMenuContent align="end" className="w-56">
+                                        {canUpdate && (
                                         <TenantFormEditing tenant={tenant} onUpdate={onUpdate}>
                                             <DropdownMenuItem onSelect={(e) => e.preventDefault()}>
                                                 <Edit className="h-4 w-4 mr-2" />
                                                 {language === 'vi' ? 'Chỉnh sửa' : 'Edit'}
                                             </DropdownMenuItem>
                                         </TenantFormEditing>
+                                        )}
                                         
-                                        {tenant.dienThoai && tenant.trangThai === 'hoatDong' && (
+                                        {canCall && (
                                             <DropdownMenuItem 
                                                 onClick={handleMakePhoneCall}
                                                 disabled={isInitiatingCall || currentCall !== null}
@@ -358,7 +368,7 @@ export default function TenantComponent({ tenant, onUpdate, onDelete }: TenantCo
                                             </DropdownMenuItem>
                                         )}
                                         
-                                        {tenant.trangThai === 'hoatDong' ? (
+                                        {canArchive && (tenant.trangThai === 'hoatDong' ? (
                                             <DropdownMenuItem 
                                                 onClick={() => setDeleteDialogOpen(true)}
                                                 className="flex items-center gap-2 cursor-pointer text-red-600 focus:text-red-600"
@@ -374,9 +384,10 @@ export default function TenantComponent({ tenant, onUpdate, onDelete }: TenantCo
                                                 <RotateCcw className="h-4 w-4" />
                                                 {language === 'vi' ? 'Khôi phục' : 'Restore'}
                                             </DropdownMenuItem>
-                                        )}
+                                        ))}
                                     </DropdownMenuContent>
                                 </DropdownMenu>
+                                )}
                             </div>
                         </div>
                     </div>

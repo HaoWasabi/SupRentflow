@@ -6,6 +6,7 @@ import { Toast, ToastContainer } from "@/components/toast";
 import { useToast } from "@/hook/useToast";
 import { useAuthGuard } from "@/hook/useAuthGuard";
 import { useLanguageStore } from "@/zustand/language-tranlator";
+import { useCan } from "@/zustand/permission-store";
 import { Building2, Settings, Zap } from "lucide-react";
 import ServiceCatalog from "./service-catalog";
 import UtilityUsageLayout from "./utility-usage-layout";
@@ -14,7 +15,14 @@ export default function RoomServiceManagementLayout() {
     const { isAuthenticated } = useAuthGuard();
     const { language } = useLanguageStore();
     const { toast, removeToast } = useToast();
-    const [activeTab, setActiveTab] = useState("pricing");
+    const canViewServices = useCan("services.read");
+    const canViewUsage = useCan("usage.read");
+    const [selectedTab, setActiveTab] = useState<string | null>(null);
+    // Mặc định chọn tab mà người dùng được phép xem.
+    const defaultTab = !canViewServices && canViewUsage ? "usage" : "pricing";
+    const activeTab = selectedTab === "pricing" && !canViewServices && canViewUsage ? "usage"
+        : selectedTab === "usage" && !canViewUsage && canViewServices ? "pricing"
+        : (selectedTab ?? defaultTab);
 
     if (!isAuthenticated) {
         return (
@@ -42,18 +50,22 @@ export default function RoomServiceManagementLayout() {
                 </div>
             </div>
             <Tabs value={activeTab} onValueChange={setActiveTab} className="w-full">
-                <TabsList className="grid w-full grid-cols-2">
-                    <TabsTrigger value="pricing" className="flex items-center gap-2">
-                        <Settings className="h-4 w-4" />
-                        {language === "vi" ? "Danh mục dịch vụ" : "Service catalog"}
-                    </TabsTrigger>
-                    <TabsTrigger value="usage" className="flex items-center gap-2">
-                        <Zap className="h-4 w-4" />
-                        {language === "vi" ? "Chỉ số sử dụng" : "Usage readings"}
-                    </TabsTrigger>
+                <TabsList className={`grid w-full ${canViewServices && canViewUsage ? "grid-cols-2" : "grid-cols-1"}`}>
+                    {canViewServices && (
+                        <TabsTrigger value="pricing" className="flex items-center gap-2">
+                            <Settings className="h-4 w-4" />
+                            {language === "vi" ? "Danh mục dịch vụ" : "Service catalog"}
+                        </TabsTrigger>
+                    )}
+                    {canViewUsage && (
+                        <TabsTrigger value="usage" className="flex items-center gap-2">
+                            <Zap className="h-4 w-4" />
+                            {language === "vi" ? "Chỉ số sử dụng" : "Usage readings"}
+                        </TabsTrigger>
+                    )}
                 </TabsList>
-                <TabsContent value="pricing" className="mt-6"><ServiceCatalog /></TabsContent>
-                <TabsContent value="usage" className="mt-6"><UtilityUsageLayout /></TabsContent>
+                {canViewServices && <TabsContent value="pricing" className="mt-6"><ServiceCatalog /></TabsContent>}
+                {canViewUsage && <TabsContent value="usage" className="mt-6"><UtilityUsageLayout /></TabsContent>}
             </Tabs>
             {toast && (
                 <ToastContainer>

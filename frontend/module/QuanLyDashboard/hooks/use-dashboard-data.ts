@@ -128,24 +128,41 @@ export function computeDashboard(data: DashboardData, now = new Date()) {
 
 export type DashboardStats = ReturnType<typeof computeDashboard>
 
-/** Tải song song dữ liệu cho Dashboard. Một nguồn lỗi không làm hỏng cả trang. */
-export function useDashboardData() {
+/** Nguồn dữ liệu Dashboard người dùng được phép đọc. */
+export interface DashboardAccess {
+    rooms: boolean
+    contracts: boolean
+    invoices: boolean
+    receipts: boolean
+    tenants: boolean
+}
+
+/**
+ * Tải song song dữ liệu cho Dashboard. Một nguồn lỗi không làm hỏng cả trang.
+ * Chỉ gọi API của nguồn được phép (`access`); `access = null` khi chưa tải xong quyền thì chưa gọi gì.
+ */
+export function useDashboardData(access: DashboardAccess | null) {
     const [data, setData] = useState<DashboardData | null>(null)
     const [loading, setLoading] = useState(true)
     const [failedSources, setFailedSources] = useState<string[]>([])
+    const key = access ? JSON.stringify(access) : null
 
     const load = useCallback(async () => {
+        if (!key) return
+        const can: DashboardAccess = JSON.parse(key)
         setLoading(true)
+        const skip = Promise.resolve(undefined)
         const [rooms, contracts, invoices, receipts, tenants] = await Promise.allSettled([
-            currentManagerRoomApi.getAllRoomsActive(),
-            getAllActiveContracts(),
-            getAllActiveInvoices(),
-            getAllActiveReceipts(),
-            fetchTenantsForCurrentManager(0, "", "hoatDong"),
+            can.rooms ? currentManagerRoomApi.getAllRoomsActive() : skip,
+            can.contracts ? getAllActiveContracts() : skip,
+            can.invoices ? getAllActiveInvoices() : skip,
+            can.receipts ? getAllActiveReceipts() : skip,
+            can.tenants ? fetchTenantsForCurrentManager(0, "", "hoatDong") : skip,
         ])
 
         const failed: string[] = []
-        const pick = <T,>(r: PromiseSettledResult<{ data?: T | null } | undefined>, name: string): T | null => {
+        const pick = <T,>(r: PromiseSettledResult<{ data?: T | null } | undefined>, name: keyof DashboardAccess): T | null => {
+            if (!can[name]) return null
             if (r.status === "fulfilled" && r.value?.data != null) return r.value.data as T
             failed.push(name)
             return null
@@ -161,7 +178,7 @@ export function useDashboardData() {
         })
         setFailedSources(failed)
         setLoading(false)
-    }, [])
+    }, [key])
 
     useEffect(() => {
         void load()

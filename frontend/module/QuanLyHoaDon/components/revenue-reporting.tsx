@@ -28,6 +28,7 @@ import {
 import { useLanguageStore } from "@/zustand/language-tranlator"
 import { useToast } from "@/hook/useToast"
 import { getAllActiveInvoices } from "../api/api-quan-ly-hoa-don"
+import { Can } from "@/components/can"
 import type { Invoice } from "../types/invoice"
 
 interface RevenueData {
@@ -402,6 +403,7 @@ export default function RevenueReporting() {
                                             <RefreshCw className="h-4 w-4 mr-2" />
                                             {language === "vi" ? "Làm mới" : "Refresh"}
                                         </Button>
+                                        <Can permission="reports.export">
                                         <Button 
                                             onClick={exportReport} 
                                             className="bg-gradient-to-r from-blue-500 to-indigo-600 hover:from-blue-600 hover:to-indigo-700 border-0 rounded-xl shadow-lg hover:shadow-xl hover:scale-105 transition-all duration-300 font-semibold"
@@ -409,6 +411,7 @@ export default function RevenueReporting() {
                                             <Download className="h-4 w-4 mr-2" />
                                             {language === "vi" ? "Xuất" : "Export"}
                                         </Button>
+                                        </Can>
                                     </div>
                                 </div>
                             </CardContent>

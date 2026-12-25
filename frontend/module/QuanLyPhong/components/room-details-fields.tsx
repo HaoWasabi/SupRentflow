@@ -8,6 +8,7 @@ import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
 import { useConfirm } from "@/components/confirm-dialog"
 import { useLanguageStore } from "@/zustand/language-tranlator"
+import { useCan } from "@/zustand/permission-store"
 import { amenityApi } from "../api/api-quan-ly-phong"
 import type { Amenity, GateLockOption, RoomDetails, SharingOption } from "../types/room-types"
 import {
@@ -52,6 +53,8 @@ export default function RoomDetailsFields({
     const [catalogLoading, setCatalogLoading] = useState(true)
     const [newAmenity, setNewAmenity] = useState("")
     const [adding, setAdding] = useState(false)
+    // Thêm / xóa tiện nghi trong danh mục cần rooms.update (chọn tiện nghi cho phòng thì không).
+    const canManageAmenities = useCan("rooms.update")
 
     useEffect(() => {
         let active = true
@@ -298,7 +301,7 @@ export default function RoomDetailsFields({
                                 <label htmlFor={`amenity_${amenity.maTienNghi}`} className="flex-1 min-w-0 truncate text-sm">
                                     {amenity.tenTienNghi}
                                 </label>
-                                {!amenity.macDinh && (
+                                {canManageAmenities && !amenity.macDinh && (
                                     <button
                                         type="button"
                                         onClick={() => handleRemoveAmenity(amenity)}
@@ -312,6 +315,7 @@ export default function RoomDetailsFields({
                         ))}
                     </div>
                 )}
+                {canManageAmenities && (
                 <div className="mt-3 flex gap-2">
                     <Input
                         maxLength={80}
@@ -332,6 +336,7 @@ export default function RoomDetailsFields({
                         {vi ? "Thêm" : "Add"}
                     </Button>
                 </div>
+                )}
             </div>
 
             {/* Mô tả thêm */}

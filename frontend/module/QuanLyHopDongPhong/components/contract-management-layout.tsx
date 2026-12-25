@@ -13,6 +13,7 @@ import { Calendar as CalendarComponent } from "@/components/ui/calendar"
 import FilterComponent from "@/components/filter-component"
 import { ContractFormAsDialog } from "./contract-form-adding"
 import GridOfContractCard from "./grid-of-contract"
+import { Can } from "@/components/can"
 
 
 const menu = [
@@ -80,7 +81,10 @@ export default function ContractManagementLayout() {
                         {language === 'vi' ? 'Quản lý hợp đồng cho thuê và hợp đồng thuê nhà' : 'Manage rental agreements and lease contracts'}
                     </p>
                 </div>
-                <ContractFormAsDialog onSuccess={handleContractUpdate} />
+                {/* POST /api/hop-dong-phong = contracts.create; form cần danh sách khách (tenants.read) và phòng trống (rooms.read) */}
+                <Can permission={["contracts.create", "tenants.read", "rooms.read"]}>
+                    <ContractFormAsDialog onSuccess={handleContractUpdate} />
+                </Can>
             </div>
             <Card>
                 <CardContent className="p-4">

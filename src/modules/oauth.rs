@@ -19,7 +19,7 @@ use crate::{
     config::GoogleOAuthConfig,
     error::{AppError, AppResult},
     modules::tai_khoan::{
-        build_login_response, find_by_email, find_by_id, insert_tai_khoan, NewTaiKhoan,
+        build_login_response, find_by_id, find_owner_accounts, insert_tai_khoan, NewTaiKhoan,
     },
     state::AppState,
 };
@@ -186,7 +186,8 @@ async fn finish_login(
     let name = info.name.unwrap_or_default();
     tracing::info!("OAuth2 đăng nhập: {email}");
 
-    let tk = match find_by_email(&state.db, &email).await? {
+    // Đăng nhập Google luôn vào tài khoản Chủ trọ của email (tài khoản nhân viên dùng form đăng nhập).
+    let tk = match find_owner_accounts(&state.db, &email).await?.into_iter().next() {
         Some(tk) => tk,
         None => {
             let ho_ten = if name.is_empty() {

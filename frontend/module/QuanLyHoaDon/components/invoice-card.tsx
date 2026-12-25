@@ -319,7 +319,7 @@ export default function InvoiceCardComponent({ invoice, onDelete }: InvoiceCardP
                       {language === "vi" ? "Tải hóa đơn (PDF)" : "Download invoice (PDF)"}
                     </DropdownMenuItem>
                     
-                    <DropdownMenuSeparator />
+                    {canVoid && <DropdownMenuSeparator />}
                     
                     {/* Invoice Cancellation */}
                     {canVoid && (invoice.trangThai !== "DA_XOA" && invoice.trangThai !== "daXoa") && (

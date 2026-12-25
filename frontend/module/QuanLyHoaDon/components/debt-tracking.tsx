@@ -10,6 +10,7 @@ import { useToast } from "@/hook/useToast"
 import { getAllActiveInvoices } from "../api/api-quan-ly-hoa-don"
 import { getContractTenants, getContractById } from "@/module/QuanLyHopDongPhong/api/api-quan-ly-hop-dong"
 import { fetchTenants } from "@/module/QuanLyKhachThue/api/api-tenant"
+import { useCan } from "@/zustand/permission-store"
 import type { Invoice } from "../types/invoice"
 
 interface DebtInfo {
@@ -57,6 +58,7 @@ export default function DebtTracking() {
     
     // State for tenant name mapping
     const [tenantNames, setTenantNames] = useState<Record<number, string>>({})
+    const canLoadTenantNames = useCan("contracts.read", "tenants.read")
 
     const calculateDebtInfo = (invoices: Invoice[]): { debts: DebtInfo[], summary: DebtSummary } => {
         const currentDate = new Date()
@@ -235,7 +237,8 @@ export default function DebtTracking() {
                 
                 // Fetch tenant names for all unique contract IDs
                 const uniqueContractIds = [...new Set(debts.map(debt => debt.maHopDongPhong))]
-                if (uniqueContractIds.length > 0) {
+                // Tên khách lấy qua API hợp đồng/khách thuê, chỉ gọi khi có đủ quyền đọc.
+                if (canLoadTenantNames && uniqueContractIds.length > 0) {
                     const tenantMap = await fetchTenantNames(uniqueContractIds)
                     setTenantNames(tenantMap)
                 }
@@ -566,7 +569,7 @@ export default function DebtTracking() {
                                                                     </span>
                                                                 </div>
                                                                 <p className="font-bold text-purple-800 text-sm">
-                                                                    {tenantNames[debt.maHopDongPhong] || debt.tenKhachThue || (language === "vi" ? "Đang tải..." : "Loading...")}
+                                                                    {tenantNames[debt.maHopDongPhong] || debt.tenKhachThue || (canLoadTenantNames ? (language === "vi" ? "Đang tải..." : "Loading...") : "—")}
                                                                 </p>
                                                             </div>
                                                             

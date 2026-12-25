@@ -7,6 +7,7 @@ import { roomApi } from "../api/api-quan-ly-phong";
 import { Room, RoomResponse, PagedResponse, ApiResponse, RoomDetailFilters, hasDetailFilters, mapRoomResponseToRoom } from "../types/room-types";
 import { useLanguageStore } from "@/zustand/language-tranlator";
 import { useTaiKhoanStore } from "@/zustand/taikhoan-store";
+import { useCan } from "@/zustand/permission-store";
 import { Button } from "@/components/ui/button";
 import { RefreshCw, AlertCircle, Search, Filter, Download, Upload } from "lucide-react";
 import { Card, CardContent } from "@/components/ui/card";
@@ -44,6 +45,8 @@ export default function GridOfRoomCard({
     const { toast, showSuccess, showError, removeToast } = useToast();
     const fileInputRef = useRef<HTMLInputElement>(null);
     const pageSize = 6;
+    const canImport = useCan("rooms.create");
+    const canExport = useCan("rooms.read", "reports.export");
 
     // Get current manager ID for SAAS filtering
     const currentManagerId = taiKhoan?.maTaiKhoan;
@@ -373,36 +376,42 @@ export default function GridOfRoomCard({
                         <RefreshCw className="w-4 h-4" />
                         {language === 'vi' ? 'Làm mới' : 'Refresh'}
                     </Button>
-                    <Button 
-                        onClick={handleImportExcel}
-                        variant="outline"
-                        size="sm"
-                        className="flex items-center gap-2"
-                        disabled={loading}
-                    >
-                        <Upload className="w-4 h-4" />
-                        {language === 'vi' ? 'Nhập Excel' : 'Import Excel'}
-                    </Button>
-                    <Button 
-                        onClick={handleExportExcel}
-                        variant="outline"
-                        size="sm"
-                        className="flex items-center gap-2"
-                        disabled={loading}
-                    >
-                        <Download className="w-4 h-4" />
-                        {language === 'vi' ? 'Xuất Excel' : 'Export Excel'}
-                    </Button>
+                    {canImport && (
+                        <Button 
+                            onClick={handleImportExcel}
+                            variant="outline"
+                            size="sm"
+                            className="flex items-center gap-2"
+                            disabled={loading}
+                        >
+                            <Upload className="w-4 h-4" />
+                            {language === 'vi' ? 'Nhập Excel' : 'Import Excel'}
+                        </Button>
+                    )}
+                    {canExport && (
+                        <Button 
+                            onClick={handleExportExcel}
+                            variant="outline"
+                            size="sm"
+                            className="flex items-center gap-2"
+                            disabled={loading}
+                        >
+                            <Download className="w-4 h-4" />
+                            {language === 'vi' ? 'Xuất Excel' : 'Export Excel'}
+                        </Button>
+                    )}
                 </div>
 
                 {/* Hidden file input for Excel import */}
-                <input
-                    ref={fileInputRef}
-                    type="file"
-                    accept=".xlsx,.xls"
-                    onChange={handleFileChange}
-                    className="hidden"
-                />
+                {canImport && (
+                    <input
+                        ref={fileInputRef}
+                        type="file"
+                        accept=".xlsx,.xls"
+                        onChange={handleFileChange}
+                        className="hidden"
+                    />
+                )}
             </div>
 
             {/* Search summary */}

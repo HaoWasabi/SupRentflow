@@ -13,6 +13,7 @@ import {
 } from "@/components/ui/dialog";
 import { useConfirm } from "@/components/confirm-dialog";
 import { useLanguageStore } from "@/zustand/language-tranlator";
+import { useCan } from "@/zustand/permission-store";
 import {
   PriceChangeHistory,
   roomPricingApi,
@@ -60,6 +61,8 @@ export function RoomPriceRecommendationDialog({
   const [applying, setApplying] = useState(false);
   const [applied, setApplied] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const canReadPricing = useCan("pricing.read");
+  const canApplyPricing = useCan("pricing.apply");
 
   const loadRecommendation = useCallback(async () => {
     setLoading(true);
@@ -68,6 +71,8 @@ export function RoomPriceRecommendationDialog({
     try {
       const latest = await roomPricingApi.analyze(room.room_id);
       setRecommendation(latest);
+      // Lịch sử phân tích / đổi giá cần pricing.read.
+      if (!canReadPricing) return;
       const [records, changes] = await Promise.all([
         roomPricingApi.history(room.room_id),
         roomPricingApi.priceChanges(room.room_id),
@@ -85,14 +90,14 @@ export function RoomPriceRecommendationDialog({
     } finally {
       setLoading(false);
     }
-  }, [language, room.room_id]);
+  }, [language, room.room_id, canReadPricing]);
 
   useEffect(() => {
     if (open) void loadRecommendation();
   }, [loadRecommendation, open]);
 
   const applyRecommendation = async () => {
-    if (!recommendation?.canApply || applying) return;
+    if (!canApplyPricing || !recommendation?.canApply || applying) return;
     const accepted = await confirm({
       title: language === "vi" ? "Xác nhận áp dụng giá" : "Confirm price update",
       message:
@@ -109,6 +114,7 @@ export function RoomPriceRecommendationDialog({
       await roomPricingApi.apply(recommendation.id);
       setApplied(true);
       onApplied();
+      if (!canReadPricing) return;
       try {
         const [records, changes] = await Promise.all([
           roomPricingApi.history(room.room_id),
@@ -299,7 +305,7 @@ export function RoomPriceRecommendationDialog({
               <RefreshCw className="h-4 w-4" />
               {language === "vi" ? "Phân tích lại" : "Analyze again"}
             </Button>
-            {recommendation?.canApply && (
+            {canApplyPricing && recommendation?.canApply && (
               <Button
                 type="button"
                 onClick={() => void applyRecommendation()}

@@ -24,6 +24,7 @@ import { useLanguageStore } from '@/zustand/language-tranlator'
 import { useToast } from '@/hook/useToast'
 import { createAutoReceipt, AutoReceiptRequest } from '@/module/QuanLyPhieuThu/api/receipt-api'
 import { getAllActiveContracts } from '@/module/QuanLyHopDongPhong/api/api-quan-ly-hop-dong'
+import { useCan } from '@/zustand/permission-store'
 import { Contract } from '@/module/QuanLyHopDongPhong/types/contract'
 
 interface AutoReceiptDialogProps {
@@ -49,12 +50,16 @@ export default function AutoReceiptDialog({
         soTienThu: 0
     })
 
+    const canReadContracts = useCan("contracts.read")
+
     // Load active contracts
     useEffect(() => {
-        if (open) {
+        // Chỉ gọi API hợp đồng khi có quyền contracts.read.
+        if (open && canReadContracts) {
             loadContracts()
         }
-    }, [open])
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [open, canReadContracts])
 
     const loadContracts = async () => {
         try {

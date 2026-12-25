@@ -9,6 +9,7 @@ import { TenantForm } from "./tenant-form"
 import ListOfTenants from "./list-of-tenants"
 import { useState } from "react"
 import { useTaiKhoanStore } from "@/zustand/taikhoan-store"
+import { Can } from "@/components/can"
 
 
 const menu = [
@@ -63,7 +64,9 @@ export default function TenantManagementLayout() {
                         )}
                     </div>
                 </div>
-                <TenantForm onSuccess={handleTenantCreated} />
+                <Can permission="tenants.create">
+                    <TenantForm onSuccess={handleTenantCreated} />
+                </Can>
             </div>
             <Card>
                 <CardContent className="p-4">

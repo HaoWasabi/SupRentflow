@@ -15,14 +15,16 @@ import { validateEmail } from "@/utils/auth-validation"
 import { useRouter } from "next/navigation"
 import { useTaiKhoanStore } from "@/zustand/taikhoan-store"
 import GoogleButton from "./google-button"
-import { login } from "@/module/QuanLyTaiKhoan/api/api-quan-ly-tai-khoan"
+import { login, type LoginType } from "@/module/QuanLyTaiKhoan/api/api-quan-ly-tai-khoan"
 
 export default function LoginForm() {
 
     const router = useRouter();
     const { setTaiKhoan } = useTaiKhoanStore();
     const emailRef = useRef<HTMLInputElement>(null)
+    const ownerEmailRef = useRef<HTMLInputElement>(null)
     const passwordRef = useRef<HTMLInputElement>(null)
+    const [loginType, setLoginType] = useState<LoginType>('owner');
     const { toast, showError, showSuccess, removeToast } = useToast();
     const {language} = useLanguageStore();
     const [showPassword, setShowPassword] = useState(false);
@@ -41,8 +43,15 @@ export default function LoginForm() {
             return;
         }
 
+        const ownerEmail = (ownerEmailRef.current?.value || '').trim();
+        if (loginType === 'staff' && !validateEmail(ownerEmail)) {
+            showError(language === 'vi' ? 'Email chủ trọ không hợp lệ' : 'Invalid landlord email');
+            setIsSubmitting(false);
+            return;
+        }
+
         try {
-            const response = await login(email, password);
+            const response = await login(email, password, loginType, loginType === 'staff' ? ownerEmail : undefined);
 
             if(response.status === 'success') {
                 if (response.data && response.data.taiKhoanDTO) {
@@ -100,6 +109,44 @@ export default function LoginForm() {
                 <form onSubmit={handleSubmit} className="space-y-4">
                     <CardContent className="space-y-4">
                         <div className="space-y-2">
+                            <Label>{language === 'vi' ? 'Đăng nhập với vai trò' : 'Sign in as'}</Label>
+                            <div role="radiogroup" className="grid grid-cols-2 gap-2">
+                                {([
+                                    ['owner', language === 'vi' ? 'Chủ trọ' : 'Landlord'],
+                                    ['staff', language === 'vi' ? 'Nhân viên' : 'Staff'],
+                                ] as const).map(([value, label]) => (
+                                    <Button
+                                        key={value}
+                                        type="button"
+                                        role="radio"
+                                        aria-checked={loginType === value}
+                                        disabled={isSubmitting}
+                                        variant={loginType === value ? 'default' : 'outline'}
+                                        className={loginType === value ? 'bg-blue-500 hover:bg-blue-600 cursor-pointer' : 'cursor-pointer'}
+                                        onClick={() => setLoginType(value)}
+                                    >
+                                        {label}
+                                    </Button>
+                                ))}
+                            </div>
+                        </div>
+
+                        {loginType === 'staff' && (
+                            <div className="space-y-2">
+                                <Label htmlFor="ownerEmail">
+                                    {language === 'vi' ? 'Email chủ trọ' : 'Landlord email'}
+                                </Label>
+                                <Input
+                                    ref={ownerEmailRef}
+                                    id="ownerEmail"
+                                    type="email"
+                                    placeholder={language === 'vi' ? 'Email của chủ trọ đã cấp tài khoản' : 'Email of the landlord who invited you'}
+                                    required
+                                />
+                            </div>
+                        )}
+
+                        <div className="space-y-2">
                             <Label htmlFor="email">Email</Label>
                             <Input
                                 ref={emailRef}
@@ -147,7 +194,8 @@ export default function LoginForm() {
                         </CardContent>
             
                         <CardFooter className="flex flex-col space-y-4">
-                           <GoogleButton disabled={isSubmitting} />
+                           {/* Google chỉ đăng nhập tài khoản Chủ trọ */}
+                           {loginType === 'owner' && <GoogleButton disabled={isSubmitting} />}
                             <Button type="submit" disabled={isSubmitting} className="w-full bg-blue-500 hover:bg-blue-600 cursor-pointer">
                                 {isSubmitting 
                                     ? (language === 'vi' ? 'Đang đăng nhập...' : 'Signing In...') 

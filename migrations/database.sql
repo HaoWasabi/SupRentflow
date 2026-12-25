@@ -68,7 +68,7 @@ CREATE TABLE `tai_khoan` (
   `thuong_tru` varchar(255),
   `trang_thai` enum('daXoa','hoatDong') DEFAULT NULL,
   PRIMARY KEY (`ma_tai_khoan`),
-  UNIQUE KEY `UK_tai_khoan_email` (`email`),
+  KEY `IDX_tai_khoan_email` (`email`),
   UNIQUE KEY `UK_tai_khoan_ma_can_cuoc` (`ma_can_cuoc`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 CREATE TABLE `khoi_phuc_mat_khau` (

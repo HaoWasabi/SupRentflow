@@ -33,6 +33,7 @@ import ContractDocxPreviewDialog from "./contract-docx-preview-dialog"
 import { ContractFormEditing } from "./contract-form-editing"
 import { getContractServices } from "../api/api-contract-services"
 import type { ContractService, ServiceBillingKind } from "@/module/QuanLyDichVuPhong/types/dich-vu-types"
+import { useCan } from "@/zustand/permission-store"
 
 interface ContractComponentProps {
     contract: Contract;
@@ -56,9 +57,23 @@ export default function ContractCardComponent({ contract, onUpdate, onDelete }: 
 
     const contractId = Number(contract.maHopDongPhong)
 
+    // Quyền theo src/rbac/policy.rs: sửa/gia hạn = contracts.update, xóa = contracts.terminate,
+    // xem khách = contracts.read + tenants.read, xem DOCX = contracts.read, dịch vụ = contracts.read + services.read.
+    const canUpdate = useCan("contracts.update")
+    const canTerminate = useCan("contracts.terminate")
+    const canViewTenants = useCan("contracts.read", "tenants.read")
+    const canViewDocx = useCan("contracts.read")
+    const canViewServices = useCan("contracts.read", "services.read")
+    const hasMenu = canUpdate || canTerminate || canViewTenants || canViewDocx
+
     // Dịch vụ hợp đồng lưu ở bảng riêng (có thể mở rộng), nên tải theo từng hợp đồng.
     // Phụ thuộc vào `contract` để tải lại sau khi danh sách được làm mới (sửa, gia hạn...).
     useEffect(() => {
+        if (!canViewServices) {
+            setServices([])
+            setServicesLoading(false)
+            return
+        }
         if (!Number.isFinite(contractId) || contractId <= 0) {
             setServices([])
             setServicesLoading(false)
@@ -79,7 +94,7 @@ export default function ContractCardComponent({ contract, onUpdate, onDelete }: 
                 if (active) setServicesLoading(false)
             })
         return () => { active = false }
-    }, [contractId, contract])
+    }, [contractId, contract, canViewServices])
 
     const kindLabel = (kind: ServiceBillingKind) => ({
         CO_DINH: language === "vi" ? "Cố định hàng tháng" : "Fixed monthly",
@@ -216,6 +231,7 @@ export default function ContractCardComponent({ contract, onUpdate, onDelete }: 
                                 </div>
                                 </Badge>
                                 
+                                {hasMenu && (
                                 <DropdownMenu>
                                     <DropdownMenuTrigger asChild>
                                         <Button variant="ghost" size="sm" className="h-10 w-10 p-0 rounded-xl hover:bg-slate-100 hover:shadow-md transition-all duration-200">
@@ -224,12 +240,15 @@ export default function ContractCardComponent({ contract, onUpdate, onDelete }: 
                                     </DropdownMenuTrigger>
                                     <DropdownMenuContent align="end">
                                         <DropdownMenuLabel>{language === "vi" ? "Tùy chọn" : "Actions"}</DropdownMenuLabel>
+                                        {canUpdate && (
                                         <ContractFormEditing contract={contract} onUpdate={onUpdate}>
                                             <DropdownMenuItem onSelect={(e) => e.preventDefault()}>
                                                 <Edit className="h-4 w-4 mr-2" />
                                                 {language === "vi" ? "Chỉnh sửa" : "Edit"}
                                             </DropdownMenuItem>
                                         </ContractFormEditing>
+                                        )}
+                                        {canUpdate && (
                                         <DropdownMenuItem 
                                             onSelect={(e) => {
                                                 e.preventDefault();
@@ -239,6 +258,8 @@ export default function ContractCardComponent({ contract, onUpdate, onDelete }: 
                                             <CalendarDays className="h-4 w-4 mr-2" />
                                             {language === "vi" ? "Gia hạn hợp đồng" : "Renew Contract"}
                                         </DropdownMenuItem>
+                                        )}
+                                        {canViewTenants && (
                                         <DropdownMenuItem 
                                             onSelect={(e) => {
                                                 e.preventDefault();
@@ -248,6 +269,8 @@ export default function ContractCardComponent({ contract, onUpdate, onDelete }: 
                                             <Users className="h-4 w-4 mr-2" />
                                             {language === "vi" ? "Quản lý khách thuê" : "Manage Tenants"}
                                         </DropdownMenuItem>
+                                        )}
+                                        {canViewDocx && (
                                         <DropdownMenuItem
                                             onSelect={(e) => {
                                                 e.preventDefault();
@@ -261,6 +284,7 @@ export default function ContractCardComponent({ contract, onUpdate, onDelete }: 
                                             <Eye className="h-4 w-4 mr-2" />
                                             {language === "vi" ? "Xem hợp đồng (DOCX)" : "Preview contract (DOCX)"}
                                         </DropdownMenuItem>
+                                        )}
                                         {/*<DropdownMenuItem 
                                             onClick={handleDownloadDOCX}
                                             disabled={isDownloading}
@@ -271,6 +295,7 @@ export default function ContractCardComponent({ contract, onUpdate, onDelete }: 
                                                 : (language === "vi" ? "Tải file DOCX" : "Download DOCX")
                                             }
                                         </DropdownMenuItem>*/}
+                                        {canTerminate && (
                                         <DropdownMenuItem 
                                             onClick={handleDeleteClick} 
                                             disabled={isDeleting}
@@ -279,8 +304,10 @@ export default function ContractCardComponent({ contract, onUpdate, onDelete }: 
                                             <Trash2 className="h-4 w-4 mr-2" />
                                             {isDeleting ? (language === "vi" ? "Đang xóa..." : "Deleting...") : (language === "vi" ? "Xóa" : "Delete")}
                                         </DropdownMenuItem>
+                                        )}
                                     </DropdownMenuContent>
                                 </DropdownMenu>
+                                )}
                             </div>
                         </div>
 
@@ -315,6 +342,7 @@ export default function ContractCardComponent({ contract, onUpdate, onDelete }: 
                             </div>
                         </div>
 
+                        {canViewServices && (
                         <div className="bg-gradient-to-r from-slate-50 to-gray-50 rounded-xl p-5 border border-gray-100">
                             <div className="flex items-center gap-2 mb-4">
                                 <div className="w-2 h-2 rounded-full bg-gradient-to-r from-blue-500 to-indigo-500"></div>
@@ -362,6 +390,7 @@ export default function ContractCardComponent({ contract, onUpdate, onDelete }: 
                                 </div>
                             )}
                         </div>
+                        )}
 
 
 
