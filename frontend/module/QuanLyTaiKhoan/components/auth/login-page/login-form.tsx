@@ -152,7 +152,7 @@ export default function LoginForm() {
                                 ref={emailRef}
                                 id="email"
                                 type="email"
-                                placeholder={language === 'vi' ? 'Nhập email ở đây' : "Enter your email"}
+                                placeholder={language === 'vi' ? 'Nhập email' : "Enter your email"}
                                 //value={formData.email}
                                 //onChange={(e) => setFormData({ ...formData, email: e.target.value })}
                                 required
@@ -194,14 +194,23 @@ export default function LoginForm() {
                         </CardContent>
             
                         <CardFooter className="flex flex-col space-y-4">
-                           {/* Google chỉ đăng nhập tài khoản Chủ trọ */}
-                           {loginType === 'owner' && <GoogleButton disabled={isSubmitting} />}
                             <Button type="submit" disabled={isSubmitting} className="w-full bg-blue-500 hover:bg-blue-600 cursor-pointer">
                                 {isSubmitting 
                                     ? (language === 'vi' ? 'Đang đăng nhập...' : 'Signing In...') 
                                     : (language === 'vi' ? 'Đăng nhập' : 'Sign In')
                                 }
                             </Button>
+                           {/* Google chỉ đăng nhập tài khoản Chủ trọ */}
+                           {loginType === 'owner' && (
+                               <>
+                                   <div className="flex items-center w-full gap-3">
+                                       <div className="flex-1 border-t border-gray-200" />
+                                       <span className="text-sm text-gray-400">hoặc</span>
+                                       <div className="flex-1 border-t border-gray-200" />
+                                   </div>
+                                   <GoogleButton disabled={isSubmitting} />
+                               </>
+                           )}
                         <div className="text-center text-sm text-gray-600">
                             {language === 'vi' ? 'Chưa có tài khoản?' : 'Do not have an account?'}
                             <Link href="/signup-page" className="text-blue-600 hover:text-blue-800 font-medium cursor-pointer">
